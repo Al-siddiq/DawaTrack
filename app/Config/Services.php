@@ -62,7 +62,8 @@ class Services extends BaseService
 
         return new \App\Modules\TenantShop\Application\OnboardingService(
             db_connect(),
-            static::auditService()
+            static::auditService(),
+            static::userSessionRevocation()
         );
     }
 
