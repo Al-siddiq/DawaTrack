@@ -51,8 +51,10 @@ Provide a server-derived preflight/readiness response for the Admin form. It rep
 - exactly one active Sync Generation;
 - active Trial plan available;
 - platform subdomain policy and availability;
-- Shield Magic Link enabled;
+- Shield Magic Link enabled and the configured email transport is present;
 - Owner email identity classification needed for safe invite (new identity or existing eligible identity).
+
+Readiness must not claim that SMTP delivery works merely because configuration values exist. The actual one-time link delivery and failure behavior must be verified through the real local mail transport.
 
 Preflight is advisory; the owning transaction repeats every check under the existing global identity/membership advisory lock. The UI distinguishes Ready, Blocked and Not checked. It must not infer activation from a successful preflight.
 
@@ -230,7 +232,8 @@ The detailed acceptance register will be completed before implementation. At min
 4. New Shield email versus existing eligible identity.
 5. Existing Platform Admin, inactive identity and active membership conflict.
 6. Initial graph state is Tenant ONBOARDING, Shop INACTIVE, Owner INVITED, no Trial and no active Shop access.
-7. Shield Magic Link request and email delivery; known and unknown email responses are indistinguishable and do not reveal account existence.
+7. Shield Magic Link request and actual email delivery through the configured transport; known and unknown email responses are indistinguishable and do not reveal account existence.
+8. Email transport failure returns a generic response, writes safe diagnostics only, and does not reveal whether the target account exists.
 8. New Owner magic-link login, forced reset without current password only with the verified magicLogin marker.
 9. Normal password change still requires current password.
 10. Invitation list is limited to authenticated user.
