@@ -35,6 +35,7 @@ The Admin UI must say **Invitation pending**, not “Tenant activated”. A Tena
 Use the pinned Shield 1.4.1 native Magic Link login, not a custom token store:
 - The existing Shield `login/magic-link` route is registered by the current auth routes.
 - The Owner enters the invited email and receives Shield's one-time sign-in link.
+- The pinned Shield MagicLinkController currently returns an invalid-email response for unknown accounts, even though DawaTrack's form copy promises a non-disclosing response. WP2 must wrap/override the request result so known and unknown emails receive the same outward response and timing class; delivery errors must not reveal whether an account exists.
 - DawaTrack's `PlatformAdminEmail2FA` action is conditional on the `platform_admin` group; ordinary Owners do not inherit Platform MFA.
 - For a newly created Owner, Shield forced-password-reset remains active. The existing custom PasswordChangeController currently requires the current password; WP2 will allow the current-password field to be omitted only when Shield's short-lived `magicLogin` session marker proves a just-completed Magic Link login. Password change still uses Shield password hashing, Audit, commit, session revocation and logout.
 - For an existing invited Shield identity, the Owner signs in using their existing password or native Magic Link and accepts the invitation from the authenticated invitation surface.
@@ -229,7 +230,7 @@ The detailed acceptance register will be completed before implementation. At min
 4. New Shield email versus existing eligible identity.
 5. Existing Platform Admin, inactive identity and active membership conflict.
 6. Initial graph state is Tenant ONBOARDING, Shop INACTIVE, Owner INVITED, no Trial and no active Shop access.
-7. Shield Magic Link request and email delivery; unknown email response remains non-disclosing.
+7. Shield Magic Link request and email delivery; known and unknown email responses are indistinguishable and do not reveal account existence.
 8. New Owner magic-link login, forced reset without current password only with the verified magicLogin marker.
 9. Normal password change still requires current password.
 10. Invitation list is limited to authenticated user.
