@@ -248,12 +248,13 @@ SQL, [$tenantPublicId])->getRowArray();
                 $this->db->transRollback();
                 throw $exception;
             }
+
+            $this->sessionRevocation->revokeAll($formerOwnerUserId);
+            $this->sessionRevocation->revokeAll($targetUserId);
         } finally {
             $this->releaseLock();
         }
 
-        $this->sessionRevocation->revokeAll($formerOwnerUserId);
-        $this->sessionRevocation->revokeAll($targetUserId);
         return $result;
     }
 
