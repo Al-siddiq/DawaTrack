@@ -261,7 +261,7 @@ SQL, [$userId])->getRowArray();
 
                 $trial = $this->createTrial((int) $membership['tenant_id'], $userId, $now);
                 $this->audit->append(new AuditAppendCommand(
-                    actor: AuditActor::identityUser($userId),
+                    actor: AuditActor::tenantUser($userId, (int) $membership['membership_id'], (int) $membership['tenant_id'], (int) $membership['shop_id']),
                     actionCode: 'owner.activated',
                     category: AuditCategory::SECURITY,
                     resourceType: 'tenant_membership',
