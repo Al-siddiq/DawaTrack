@@ -1,7 +1,7 @@
 # Phase 9 — WP1 Implementation Report and Local Verification
 
 **Work package:** WP1 — Platform Admin Foundation, Dashboard and Tenant Discovery  
-**Status:** Implementation source prepared; awaiting local engineering/runtime checks and Owner manual verification.  
+**Status:** Owner accepted on 28 November 2026 after manual verification.  
 **Authorization:** Owner approved and authorized WP1 on 28 November 2026.  
 **Branch:** `docs/phase-9-strategic-implementation-plan`  
 **Runtime acceptance:** NOT YET RUN.  
@@ -209,10 +209,10 @@ Use the authenticated browser session and browser Developer Tools Network panel.
 
 ## 6. Manual acceptance register
 
-All WP1-M01 through WP1-M38 in the Detailed Implementation Contract remain **NOT RUN** until executed in the local environment. Record actual environment, timestamp, actor, fixture, steps, expected result, observed result, evidence reference and reviewer. A source review, generated-file sync or build result is not manual acceptance.
+On 28 November 2026 the Owner explicitly confirmed that WP1 was manually verified and accepted. This is the controlling package-level acceptance decision. The individual observations for WP1-M01 through WP1-M38 were not separately supplied in the acceptance message and are therefore not reconstructed or fabricated in this report. The acceptance record is [here](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md).
 
-## 7. Stop condition
+## 7. Acceptance and next package
 
-After local preparation and engineering checks, stop and provide the Owner with the observed results. Resolve any failure and repeat the affected checks. WP1 remains pending until the Owner completes local manual verification and explicitly accepts WP1.
+WP1 was explicitly accepted by the Owner on 28 November 2026 after manual verification. The package-level acceptance record is [here](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md). The cumulative PR remains open and unmerged; acceptance does not imply merge or production deployment.
 
-WP2 must not commence before that acceptance.
+WP2 source inventory and detailed implementation contract are now prepared. WP2 implementation begins only after the Owner approves that contract.
