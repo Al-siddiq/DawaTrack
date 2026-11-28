@@ -298,14 +298,7 @@ SQL, [$userId])->getRowArray();
                     throw new ApiException('OWNER_ACTIVATION_FAILED', 'Owner activation could not be committed.', 500);
                 }
 
-                if ($passwordChanged) {
-                    $revocation = $this->sessionRevocation ?? service('userSessionRevocation');
-                    $revocation->revokeAll($userId);
-                    $revocation->clearSessionMarker();
-                    $revocation->markCurrentSession();
-                }
-
-                return [
+                $result = [
                     'tenant_public_id' => $membership['tenant_public_id'],
                     'shop_public_id' => $membership['shop_public_id'],
                     'trial_public_id' => $trial['public_id'],
@@ -315,6 +308,15 @@ SQL, [$userId])->getRowArray();
                 $this->database->transRollback();
                 throw $exception;
             }
+
+            if ($passwordChanged) {
+                $revocation = $this->sessionRevocation ?? service('userSessionRevocation');
+                $revocation->revokeAll($userId);
+                $revocation->clearSessionMarker();
+                $revocation->markCurrentSession();
+            }
+
+            return $result;
         } finally {
             $this->database->query('SELECT RELEASE_LOCK(?)', [self::LOCK_NAME]);
         }
