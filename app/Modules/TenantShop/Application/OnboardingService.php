@@ -10,6 +10,7 @@ use App\Modules\Audit\Domain\AuditActor;
 use App\Modules\Audit\Domain\AuditAppendCommand;
 use App\Modules\Audit\Domain\AuditCategory;
 use App\Modules\Identity\Application\MembershipInvariantService;
+use App\Security\UserSessionRevocationService;
 use App\Support\UtcTimestamp;
 use App\Support\Uuid;
 use App\Modules\Sync\Application\ChangeSequenceService;
@@ -27,6 +28,7 @@ final class OnboardingService
     public function __construct(
         private readonly BaseConnection $database,
         private readonly AuditService $audit,
+        private readonly ?UserSessionRevocationService $sessionRevocation = null,
     ) {
     }
 
@@ -294,6 +296,13 @@ SQL, [$userId])->getRowArray();
 
                 if (! $this->database->transCommit()) {
                     throw new ApiException('OWNER_ACTIVATION_FAILED', 'Owner activation could not be committed.', 500);
+                }
+
+                if ($passwordChanged) {
+                    $revocation = $this->sessionRevocation ?? service('userSessionRevocation');
+                    $revocation->revokeAll($userId);
+                    $revocation->clearSessionMarker();
+                    $revocation->markCurrentSession();
                 }
 
                 return [
