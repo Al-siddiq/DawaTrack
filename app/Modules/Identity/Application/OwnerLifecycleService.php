@@ -112,25 +112,25 @@ SQL, [$tenantPublicId])->getRowArray();
                 $now = UtcTimestamp::now();
                 $formerGrantRows = $this->db->table('membership_permission_grants')
                     ->select('permission_code')
-                    ->where(['membership_id' => (int) $current['id']])
+                    ->where(['tenant_id' => (int) $tenant['tenant_id'], 'membership_id' => (int) $current['id']])
                     ->where('revoked_at', null)
                     ->get()->getResultArray();
                 $formerGrantCount = count($formerGrantRows);
                 if ($formerGrantCount > 0) {
                     $this->db->table('membership_permission_grants')
-                        ->where(['membership_id' => (int) $current['id']])
+                        ->where(['tenant_id' => (int) $tenant['tenant_id'], 'membership_id' => (int) $current['id']])
                         ->where('revoked_at', null)
                         ->update(['revoked_by_user_id' => $adminUserId, 'revoked_at' => $now]);
                 }
                 $targetGrantRows = $targetMembership === null ? [] : $this->db->table('membership_permission_grants')
                     ->select('permission_code')
-                    ->where(['membership_id' => (int) $targetMembership['id']])
+                    ->where(['tenant_id' => (int) $tenant['tenant_id'], 'membership_id' => (int) $targetMembership['id']])
                     ->where('revoked_at', null)
                     ->get()->getResultArray();
                 $targetGrantCount = count($targetGrantRows);
                 if ($targetGrantCount > 0) {
                     $this->db->table('membership_permission_grants')
-                        ->where(['membership_id' => (int) $targetMembership['id']])
+                        ->where(['tenant_id' => (int) $tenant['tenant_id'], 'membership_id' => (int) $targetMembership['id']])
                         ->where('revoked_at', null)
                         ->update(['revoked_by_user_id' => $adminUserId, 'revoked_at' => $now]);
                 }
