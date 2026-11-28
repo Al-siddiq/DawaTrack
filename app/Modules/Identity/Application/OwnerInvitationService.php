@@ -153,13 +153,14 @@ SQL, [$membershipPublicId])->getRowArray();
                 $this->db->transRollback();
                 throw $exception;
             }
+
+            if (! $recovery) {
+                $this->sessionRevocation->revokeAll((int) $membership['user_id']);
+            }
         } finally {
             $this->releaseLock();
         }
 
-        if (! $recovery) {
-            $this->sessionRevocation->revokeAll((int) $membership['user_id']);
-        }
         $delivered = $this->sendMagicLink($membership['owner_email'], $user, $token);
         return [
             'delivery_status' => $delivered ? 'SENT' : 'FAILED',
