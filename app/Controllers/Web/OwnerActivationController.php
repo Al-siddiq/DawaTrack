@@ -82,7 +82,7 @@ final class OwnerActivationController extends BaseController
         }
 
         try {
-            $result = Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword);
+            Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword);
             session()->removeTempdata('magicLogin');
             return redirect()->to(site_url('/'))->with('message', 'Your Owner access is active. Welcome to DawaTrack.');
         } catch (ApiException $exception) {
