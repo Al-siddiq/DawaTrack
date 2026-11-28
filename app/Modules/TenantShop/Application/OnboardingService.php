@@ -49,6 +49,7 @@ final class OnboardingService
             $now = UtcTimestamp::now();
             $owner = $this->createOwner($data);
             $ownerUserId = (int) $owner['user_id'];
+            $ownerIdentityReused = (bool) $owner['identity_reused'];
             $membershipInvariants = new MembershipInvariantService($this->database);
             $membershipInvariants->assertUserMayActivate($ownerUserId);
             $membershipInvariants->assertUserMayBeInvitedAsPrimaryOwner($ownerUserId);
@@ -127,9 +128,6 @@ final class OnboardingService
                     'owner_status' => 'INVITED',
                     'tenant_status' => 'ONBOARDING',
                     'owner_identity_reused' => $ownerIdentityReused,
-                'tenant_status' => 'ONBOARDING',
-                'shop_status' => 'INACTIVE',
-                'owner_membership_status' => 'INVITED',
                 ],
             ));
             (new ChangeSequenceService($this->database, service('requestContext')))->publish([
@@ -152,6 +150,9 @@ final class OnboardingService
                 'owner_membership_public_id' => $membershipPublicId,
                 'owner_user_id' => $ownerUserId,
                 'owner_identity_reused' => $ownerIdentityReused,
+                'tenant_status' => 'ONBOARDING',
+                'shop_status' => 'INACTIVE',
+                'owner_membership_status' => 'INVITED',
             ];
         } catch (Throwable $exception) {
             $this->database->transRollback();
