@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+const admin = read('resources/js/admin/app.js');
+assert.equal(admin, read('public/assets/js/admin/app.js'));
+
+const context = {
+    can: () => true,
+    result: { invitation_expires_at: 'previous expiry', sessions_revoked: false },
+    step: {}, error: {}, notice: {}, form: {},
+    run: async work => { await work(); },
+    phaseOneApi: {
+        onboard: async () => ({ data: { invitation_delivery_status: 'FAILED' } }),
+        ownerReassign: async () => ({ data: { sessions_revoked: false, new_owner_access_delivery_status: 'FAILED' } }),
+        platformTenant: async () => ({ data: {} }),
+    },
+    tenantDetail: { value: { tenant: { public_id: 'test' }, primary_owner: { membership_status: 'ACTIVE' } } },
+    ownerActionForm: { reason: 'Test transfer', target_email: 'owner@example.invalid' },
+    confirmation: { ask: async () => true },
+};
+
+async function exercise(name, next) {
+    const start = admin.indexOf('async function ' + name + '(');
+    const end = admin.indexOf(next, start);
+    assert.ok(start >= 0 && end > start);
+    await runInNewContext(admin.slice(start, end) + '\n' + name + '()', context);
+}
+
+await exercise('onboard', 'async function domainAction');
+assert.deepEqual(Object.keys(context.result), ['invitation_delivery_status']);
+await exercise('ownerReassignAction', 'function tenantDetailView');
+assert.match(context.error.value, /Ownership was transferred/);
+assert.match(context.error.value, /Do not repeat/);
+assert.match(context.error.value, /Owner recovery/);

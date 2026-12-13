@@ -258,7 +258,9 @@ export const AdminApp = {
     async function onboard() {
       if (!can("platform.onboard")) return;
       await run(async () => {
-        Object.assign(result, (await phaseOneApi.onboard(form)).data);
+        const response = await phaseOneApi.onboard(form);
+        Object.keys(result).forEach((key) => delete result[key]);
+        Object.assign(result, response.data);
         step.value = 3;
       }, "Tenant onboarding created. Owner invitation delivery is shown below.");
       if (error.value) step.value = 1;
@@ -736,6 +738,8 @@ export const AdminApp = {
         confirm: "Confirm Owner transfer",
         danger: true,
       }))) return;
+      let transferred = false;
+      let sessionsRevoked = false;
       let delivery = "FAILED";
       await run(async () => {
         const response = await phaseOneApi.ownerReassign(data.tenant.public_id, {
@@ -744,12 +748,22 @@ export const AdminApp = {
           reason,
           confirmed: true,
         });
+        transferred = true;
+        sessionsRevoked = response.data.sessions_revoked === true;
         delivery = response.data.new_owner_access_delivery_status;
         tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
         ownerActionForm.target_email = "";
         ownerActionForm.reason = "";
       }, "Primary Owner responsibility transferred.");
-      if (!error.value && delivery === "FAILED") notice.value = "Ownership was transferred, but the new Owner access email was not delivered. Use Owner recovery to retry.";
+      if (!transferred) return;
+      const warnings = [];
+      if (!sessionsRevoked) warnings.push("We could not confirm that earlier sessions were closed. Contact support to check both accounts. Do not repeat the transfer.");
+      if (delivery === "FAILED") warnings.push("The access email was not delivered. Use Owner recovery to retry.");
+      if (error.value) warnings.push("Refresh the business details before continuing.");
+      if (warnings.length) {
+        notice.value = "";
+        error.value = "Ownership was transferred. " + warnings.join(" ");
+      }
     }
     function tenantDetailView() {
       if (tenantDetailLoading.value) return h(UiLoading, { label: "Loading Tenant details…" });
@@ -953,7 +967,9 @@ export const AdminApp = {
             note(
               result.invitation_delivery_status === "SENT"
                 ? "The secure Owner invitation email was sent. The Tenant and Shop will activate after the Owner accepts it."
-                : "The Tenant is safely saved as pending, but the invitation email was not delivered. Open Tenant details and resend the invitation.",
+                : result.sessions_revoked === false
+                  ? "The business is saved. No email was sent. Ask support to check earlier sessions before resending the invitation."
+                  : "The Tenant is safely saved as pending, but the invitation email was not delivered. Open Tenant details and resend the invitation.",
               result.invitation_delivery_status === "SENT" ? "success" : "warning",
             ),
           ]),
