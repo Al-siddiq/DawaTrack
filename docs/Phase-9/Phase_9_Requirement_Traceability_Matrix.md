@@ -1,7 +1,7 @@
 # Phase 9 — Requirement Traceability Matrix
 
-**Status:** Phase 9 plan approved; WP1 Owner-accepted; WP2 implementation in progress.  
-**Scope:** Planning and implementation traceability on the Phase 9 feature branches; production deployment is not authorized.  
+**Status:** WP1 Owner-accepted. WP2 implementation and verification in progress in PR #62.
+**Scope:** See the WP2 implementation report for evidence and outstanding decisions.
 **Baseline:** main at Phase 8 closure commit 2972f80bbc0d94c6a9e7c8e5b5756e378d4039e6.
 
 ## Reading this matrix
@@ -60,39 +60,48 @@ Allowed statuses: NOT STARTED, IN PROGRESS, BLOCKED, READY FOR MANUAL VERIFICATI
 
 ## WP1 implementation status — 28 November 2026
 
-**Overall status: PASS — the Owner reports completing manual verification and explicitly accepted WP1 on 28 November 2026. Individual case-level observations were not included in the acceptance message.**
+**Overall status: OWNER ACCEPTED.** The Owner explicitly reports that WP1 was manually verified and accepted on 28 November 2026. Individual observations for WP1-M01–WP1-M38 were not separately transcribed; no case-by-case result is invented. See [WP1 Owner acceptance](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md) and [implementation report](WP1_Implementation_Report_and_Local_Verification.md).
 
 | WP1 ID | Implementation source | Current status |
 |---|---|---|
-| WP1-01 | AdminAuthController, PlatformAdminFilter, PlatformMfaService, PlatformAdminEmail2FA, Admin shell | IN PROGRESS — source boundary inspected; runtime MFA/session checks pending |
-| WP1-02 | Modules/Platform/Application/PlatformDashboardQuery.php; GET operations/dashboard | IN PROGRESS — source prepared; database reconciliation pending |
-| WP1-03 | Dashboard query uses one UTC as_of; implementation report documents metric rules | IN PROGRESS — independent fixture reconciliation pending |
-| WP1-04 | Modules/Platform/Application/PlatformTenantDirectoryQuery.php; GET operations/tenants | IN PROGRESS — bounded server-side query prepared; filter/pagination runtime checks pending |
-| WP1-05 | Modules/Platform/Application/PlatformTenantDetailQuery.php; GET operations/tenants/{publicId} | IN PROGRESS — bounded safe detail prepared; local API checks pending |
-| WP1-06 | Grouped Staff and entitlement projections; no per-Tenant query loop | IN PROGRESS — query-count/EXPLAIN evidence pending |
-| WP1-07 | resources/js/admin/app.js | IN PROGRESS — loading/empty/error/offline/detail states prepared; browser checks pending |
-| WP1-08 | Dashboard DTO and UI allowlist | IN PROGRESS — source inspection completed; response payload review pending |
-| WP1-09 | Existing platform.access permission and current schema reused | IN PROGRESS — source diff review completed; local schema diff pending |
-| WP1-10 | Existing Bootstrap/UI responsive layout | IN PROGRESS — source prepared; phone/tablet/desktop checks pending |
+| WP1-01 | AdminAuthController, PlatformAdminFilter, PlatformMfaService, PlatformAdminEmail2FA, Admin shell | OWNER ACCEPTED as part of WP1 package |
+| WP1-02 | Modules/Platform/Application/PlatformDashboardQuery.php; GET operations/dashboard | OWNER ACCEPTED as part of WP1 package |
+| WP1-03 | Dashboard query uses one UTC as_of; implementation report documents metric rules | OWNER ACCEPTED as part of WP1 package |
+| WP1-04 | Modules/Platform/Application/PlatformTenantDirectoryQuery.php; GET operations/tenants | OWNER ACCEPTED as part of WP1 package |
+| WP1-05 | Modules/Platform/Application/PlatformTenantDetailQuery.php; GET operations/tenants/{publicId} | OWNER ACCEPTED as part of WP1 package |
+| WP1-06 | Grouped Staff and entitlement projections; no per-Tenant query loop | OWNER ACCEPTED as part of WP1 package |
+| WP1-07 | resources/js/admin/app.js | OWNER ACCEPTED as part of WP1 package |
+| WP1-08 | Dashboard DTO and UI allowlist | OWNER ACCEPTED as part of WP1 package |
+| WP1-09 | Existing platform.access permission and current schema reused | OWNER ACCEPTED as part of WP1 package |
+| WP1-10 | Existing Bootstrap/UI responsive layout | OWNER ACCEPTED as part of WP1 package |
 
-The implementation report is `WP1_Implementation_Report_and_Local_Verification.md`. Owner acceptance closes the WP1 gate and authorizes WP2. Preserve any local WP1 case evidence separately; the assistant does not invent case-level observations.
+The implementation report is `WP1_Implementation_Report_and_Local_Verification.md`. WP1-M01 through WP1-M38 are covered by the Owner's package-level manual verification and acceptance statement; individual observations were not separately recorded here. The package acceptance is not inferred from source existence or static review.
 
 
-## WP2 implementation status — 28 November 2026
+## WP2 traceability status — 28 November 2026
 
-**Overall status: IN PROGRESS — implementation source being prepared on `phase-9/wp2-tenant-onboarding-primary-owner`. Local PHP/MySQL runtime verification and Owner manual acceptance are pending.**
+**Overall status: CONTRACT PREPARED — implementation not started; awaiting Owner review/approval.** WP1 acceptance satisfies the dependency gate. The Owner's instruction to begin WP2 authorized source inventory and contract preparation; code changes require approval of the detailed WP2 contract.
 
-| WP2 ID | Requirement | Implementation source | Current status |
-|---|---|---|---|
-| WP2-01 | Guided Tenant/Shop onboarding without Admin-managed passwords | TenantShop OnboardingService; Admin onboarding form | IN PROGRESS — invitation-first graph implemented; runtime checks pending |
-| WP2-02 | Primary Owner identity creation or safe reuse | OnboardingService; MembershipInvariantService | IN PROGRESS — email identity, active-account and membership invariants implemented |
-| WP2-03 | One-time Owner invitation and secure acceptance | OwnerInvitationService; Shield magic-link; OwnerActivationController | IN PROGRESS — mail delivery and end-to-end acceptance pending |
-| WP2-04 | Pending/active onboarding states and Trial timing | TenantShop OnboardingService | IN PROGRESS — pending Tenant/Shop/Owner; Trial begins at activation |
-| WP2-05 | Owner recovery and invitation resend | OwnerInvitationService; Platform Operations API/UI | IN PROGRESS — delivery/retry tests pending |
-| WP2-06 | Primary Owner reassignment | OwnerLifecycleService | IN PROGRESS — serialized transaction, membership/grant changes, Audit and session revocation implemented |
-| WP2-07 | Former and new Owner session/credential invalidation | OwnerLifecycleService; UserSessionRevocationService | IN PROGRESS — runtime session/remember-token checks pending |
-| WP2-08 | Audit and sync atomicity | AuditService; ChangeSequenceService | IN PROGRESS — source transactions prepared; rollback/sequence tests pending |
-| WP2-09 | Resumable onboarding and duplicate prevention | OnboardingService; invitation resend | IN PROGRESS — retry path prepared; duplicate/concurrency fixtures pending |
-| WP2-10 | Responsive Owner lifecycle UI | Admin app and Owner activation view | IN PROGRESS — browser/manual checks pending |
+| WP2 ID | Requirement | Existing source / gap | Proposed owner | Current status |
+|---|---|---|---|---|
+| WP2-01 | Guided Tenant/Shop registration and readiness | Existing OnboardingService and Admin 3-step form; no server readiness/progress endpoint | TenantShop + Admin UI | CONTRACT PREPARED |
+| WP2-02 | Pending onboarding does not claim activation | Current service immediately creates ACTIVE Tenant/Shop/Owner | TenantShop | CONTRACT PREPARED |
+| WP2-03 | Safe Shield Owner identity creation or identification | Existing service creates new Shield user only and rejects existing email | TenantShop + Identity | CONTRACT PREPARED |
+| WP2-04 | Owner invitation and acceptance | No invited-owner list or acceptance route; schema already supports membership INVITED | Identity + TenantShop | CONTRACT PREPARED |
+| WP2-05 | Owner credential recovery | No Platform Owner recovery action; Shield Magic Link exists; custom password page requires current password | Identity + Security | CONTRACT PREPARED |
+| WP2-06 | Magic Link account-enumeration protection | Pinned Shield controller returns unknown-email error despite generic local copy | Authentication integration | CONTRACT PREPARED |
+| WP2-07 | Primary Owner reassignment | No Owner reassignment service; StaffService is Staff-only | TenantShop + Identity | CONTRACT PREPARED |
+| WP2-08 | One-active-Owner and one-active-membership invariants | Generated database owner guard and MembershipInvariantService exist | Identity | REUSE/EXTEND |
+| WP2-09 | Former Owner session/remember-token invalidation | Existing UserSessionRevocationService and Staff invalidation pattern | Identity + Security | REUSE/EXTEND |
+| WP2-10 | Atomic Audit and change publication | AuditService and ChangeSequenceService exist; Owner action vocabulary incomplete | Audit + Sync | REUSE/EXTEND |
+| WP2-11 | Initial Trial begins on Owner acceptance | Current OnboardingService writes Trial directly; SubscriptionService lacks initial-Trial transaction participant | Subscription | CONTRACT PREPARED |
+| WP2-12 | Safe onboarding/Owner detail and recovery UI | Current Platform detail exposes only active Owner status | Platform + Admin UI | CONTRACT PREPARED |
+| WP2-13 | Interrupted onboarding resolution without duplicates | Current onboarding is atomic but no post-timeout resolution flow exists | TenantShop + Platform | CONTRACT PREPARED |
+| WP2-14 | Preserve permissions, schema and Phase 10 boundary | Existing platform.onboard/platform.tenants; schema supports pending states | Platform + all owning modules | HARD CONSTRAINT |
+| WP2-15 | Existing Shop/Owner/Staff workflows remain intact | Existing Phase 1 contracts and current Admin UI | All touched owners | CONTRACT PREPARED |
 
-The WP2 governing contract is `WP2_Tenant_Onboarding_and_Primary_Owner_Lifecycle_Contract.md`. The implementation report and manual verification register will be added before PR review. No WP2 requirement is marked PASS until local runtime and Owner acceptance are recorded.
+Detailed documents:
+- [WP2 source inventory and gap analysis](WP2_Existing_Source_Inventory_and_Gap_Analysis.md)
+- [WP2 detailed implementation contract](WP2_Tenant_Onboarding_and_Primary_Owner_Lifecycle_Contract.md)
+
+WP2 code must not begin until the Owner approves the proposed pending-invitation/acceptance model, Shield Magic Link recovery integration, and transaction boundaries. WP3 remains blocked until WP2 is implemented, locally verified and explicitly accepted.

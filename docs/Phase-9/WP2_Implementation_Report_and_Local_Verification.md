@@ -1,10 +1,10 @@
 # Phase 9 — WP2 Implementation Report and Local Verification
 
-**Work package:** WP2 — Tenant Onboarding and Primary Owner Lifecycle  
-**Status:** Implementation source prepared; PHP/runtime/database and Owner manual verification pending.  
-**Dependency:** WP1 manually verified and accepted by the Owner on 28 November 2026.  
-**Branch:** `phase-9/wp2-tenant-onboarding-primary-owner`  
-**Schema migrations:** None added.  
+**Work package:** WP2 — Tenant Onboarding and Primary Owner Lifecycle
+**Status:** In progress. See section 10 for current verification.
+**Dependency:** WP1 manually verified and accepted by the Owner on 28 November 2026.
+**Branch:** `phase-9/wp2-tenant-onboarding-primary-owner`
+**Schema migrations:** None added.
 **Production deployment:** Not performed or authorized.
 
 ## 1. Delivered source
@@ -220,3 +220,11 @@ This run supersedes the earlier environment limitations for PHP and JavaScript o
 - PHP 8.4.28 syntax checks passed for 337 application and test files. CI4 4.7.3 listed routes. PHPUnit passed 8 tests with 12 assertions. The isolated Admin action checks passed with `node tests/contracts/wp9-wp2-ui.mjs`. These checks do not exercise live database transactions or a browser.
 - MySQL 8.4 initialized a disposable data directory but the host denied UNIX socket creation. No application migrations ran. SMTP delivery, database scenarios, authenticated browser journeys, permissions, concurrency and Owner acceptance remain open. No production systems were used.
 - The frontend build also regenerated unrelated Shop files. Those differences were excluded from this package and require separate verification before release.
+
+## 10. PR #62 integration update, 13 December 2026
+
+PR #61 and PR #63 were squash merged. This update retains the WP1 acceptance record, source inventory and proposed WP2 contract from main. The earlier contract is a planning snapshot. The current implementation differs on transfer timing and credential recovery. The existing code transfers immediately and emails a link for recovery. The proposed contract calls for acceptance before transfer and a forced reset with session revocation for recovery. Both decisions are pending confirmation.
+
+The Admin review step now calls POST /api/v1/platform/tenants/check under platform.onboard. A consistent saved record matching both the Owner email and reserved hostname blocks duplicate creation and returns a public reference. A mismatch or incomplete graph does not disclose a reference. Creation rechecks prerequisites under the existing lock. Email configuration is advisory and does not establish delivery.
+
+The isolated build passed. Only the two affected frontend modules were synchronized. PHP lint passed for 338 files, PHPUnit passed 9 tests with 16 assertions, and the WP2 JavaScript contract passed. The new SQLite test verifies the lookup only. MySQL transaction and concurrency checks, actual email delivery, authenticated browser verification and Owner acceptance remain open. Do not merge for release yet.

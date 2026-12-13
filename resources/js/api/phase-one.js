@@ -69,6 +69,7 @@ export const phaseOneApi = {
         json('POST', values)
     ),
     subscription: () => apiRequest('/api/v1/shop/subscription'),
+    checkOnboarding: (values) => apiRequest('/api/v1/platform/tenants/check', json('POST', values)),
     onboard: (values) => apiRequest('/api/v1/platform/tenants', json('POST', values)),
     auditOwner: (query = '') => apiRequest(`/api/v1/shop/audit-events${query}`),
     auditOwnerDetail: (id) => apiRequest(`/api/v1/shop/audit-events/${id}`),

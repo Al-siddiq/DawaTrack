@@ -225,6 +225,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->get('shop/assets/(:segment)', 'Api\AssetController::show/$1', ['filter' => 'authenticated']);
     $routes->get('shop/audit-events', 'Api\AuditController::ownerIndex', ['filter' => 'authenticated']);
     $routes->get('shop/audit-events/(:segment)', 'Api\AuditController::ownerDetail/$1', ['filter' => 'authenticated']);
+    $routes->post('platform/tenants/check', 'Api\OnboardingController::check', ['filter' => 'platformAdmin:platform.onboard']);
     $routes->post('platform/tenants', 'Api\OnboardingController::create', ['as' => 'api.platform.tenants.create', 'filter' => 'platformAdmin:platform.onboard']);
     $routes->get('platform/domains', 'Api\PlatformDomainController::index', ['filter' => 'platformAdmin:platform.domains']);
     $routes->post('platform/domains/(:segment)/tls', 'Api\PlatformDomainController::tls/$1', ['filter' => 'platformAdmin:platform.domains']);

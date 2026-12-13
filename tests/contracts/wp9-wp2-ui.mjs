@@ -7,7 +7,7 @@ const admin = read('resources/js/admin/app.js');
 assert.equal(admin, read('public/assets/js/admin/app.js'));
 
 const context = {
-    can: () => true,
+    can: () => true, review: { value: null },
     result: { invitation_expires_at: 'previous expiry', sessions_revoked: false },
     step: {}, error: {}, notice: {}, form: {},
     run: async work => { await work(); },
@@ -28,7 +28,15 @@ async function exercise(name, next) {
     await runInNewContext(admin.slice(start, end) + '\n' + name + '()', context);
 }
 
+context.phaseOneApi.checkOnboarding = async () => ({ data: { ready: false, tenant_public_id: 'saved' } });
+await exercise('reviewOnboarding', 'async function onboard');
+assert.equal(context.review.value.tenant_public_id, 'saved');
 await exercise('onboard', 'async function domainAction');
+assert.equal(context.step.value, 2);
+context.phaseOneApi.checkOnboarding = async () => ({ data: { ready: true } });
+await exercise('reviewOnboarding', 'async function onboard');
+await exercise('onboard', 'async function domainAction');
+assert.equal(context.step.value, 3);
 assert.deepEqual(Object.keys(context.result), ['invitation_delivery_status']);
 await exercise('ownerReassignAction', 'function tenantDetailView');
 assert.match(context.error.value, /Ownership was transferred/);

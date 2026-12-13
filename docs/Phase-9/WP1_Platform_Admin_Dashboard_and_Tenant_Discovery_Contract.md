@@ -1,7 +1,7 @@
 # Phase 9 — WP1 Detailed Implementation Contract
 ## Platform Admin Foundation, Dashboard and Tenant Discovery
 
-**Status:** ACCEPTED BY OWNER — 28 November 2026.  
+**Status:** Owner accepted on 28 November 2026 after manual verification.  
 **Traceability:** Phase_9_Requirement_Traceability_Matrix.md, WP1-01 through WP1-10.  
 **Inventory:** Phase_9_Existing_Source_Inventory.md.  
 **Authorization:** Owner approved WP1 implementation on 28 November 2026. This contract does not authorize production deployment or WP2.
@@ -304,4 +304,4 @@ PHP syntax; existing Node build and generated asset parity; route/filter and DTO
 
 ## 12. Authorization boundary
 
-**WP1 was manually verified and explicitly accepted by the Owner on 28 November 2026.** WP2 is authorized to proceed on a stacked branch based on the accepted WP1 branch. No production deployment or merge is implied.
+**WP1 was manually verified and accepted by the Owner on 28 November 2026.** See the [Owner acceptance record](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md). No production deployment or merge is implied. WP2 contract preparation is now authorized.

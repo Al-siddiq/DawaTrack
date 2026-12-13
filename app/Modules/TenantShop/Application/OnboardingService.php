@@ -392,7 +392,39 @@ SQL, [$userId])->getRowArray();
         }
     }
 
-    private function assertPrerequisites(string $ownerEmail, string $hostname): void
+    /** Review only. A lost create reply must never trigger another write. */
+    public function check(array $input): array
+    {
+        $data = $this->normalizeAndValidate($input);
+        $rows = $this->database->query(<<<'SQL'
+SELECT t.public_id AS tenant_public_id, t.status AS tenant_status
+FROM shop_domains d
+JOIN tenants t ON t.id = d.tenant_id
+JOIN shops s ON s.id = d.shop_id AND s.tenant_id = t.id
+JOIN shop_branding_profiles b ON b.shop_id = s.id AND b.tenant_id = t.id
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.role = 'PRIMARY_OWNER'
+JOIN auth_identities i ON i.user_id = m.user_id AND i.type = 'email_password'
+WHERE d.hostname = ? AND d.domain_type = 'PLATFORM_SUBDOMAIN' AND i.secret = ?
+  AND (SELECT COUNT(*) FROM shops WHERE tenant_id = t.id) = 1
+  AND (SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id = t.id
+       AND role = 'PRIMARY_OWNER' AND status IN ('INVITED', 'ACTIVE')) = 1
+  AND ((t.status = 'ONBOARDING' AND s.status = 'INACTIVE' AND m.status = 'INVITED'
+        AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE tenant_id = t.id))
+    OR (t.status = 'ACTIVE' AND s.status = 'ACTIVE' AND m.status = 'ACTIVE'
+        AND EXISTS (SELECT 1 FROM subscriptions WHERE tenant_id = t.id)))
+LIMIT 2
+SQL, [$data['hostname'], $data['owner_email']])->getResultArray();
+
+        if (count($rows) === 1) {
+            return ['ready' => false] + $rows[0];
+        }
+
+        $reused = $this->assertPrerequisites($data['owner_email'], $data['hostname']);
+
+        return ['ready' => true, 'owner_identity_reused' => $reused, 'hostname' => $data['hostname']];
+    }
+
+    private function assertPrerequisites(string $ownerEmail, string $hostname): bool
     {
         if ($this->database->table('sync_generations')->where('status', 'ACTIVE')->countAllResults() !== 1) {
             throw new ApiException('SYNC_GENERATION_REQUIRED', 'The platform recovery generation is not ready.', 409);
@@ -403,6 +435,17 @@ SQL, [$userId])->getRowArray();
         if ($this->database->table('shop_domains')->where('hostname', $hostname)->countAllResults() > 0) {
             throw new ApiException('HOSTNAME_UNAVAILABLE', 'That platform address is unavailable.', 409, ['platform_subdomain' => ['Choose another platform subdomain.']]);
         }
+        $transport = strtolower((string) setting('Email.protocol'));
+        $configured = match ($transport) {
+            'smtp' => trim((string) setting('Email.SMTPHost')) !== '' && (int) setting('Email.SMTPPort') > 0,
+            'sendmail' => is_executable((string) setting('Email.mailPath')),
+            'mail' => function_exists('mail'),
+            default => false,
+        };
+        if (! setting('Auth.allowMagicLinkLogins') || ! $configured || ! filter_var(setting('Email.fromEmail'), FILTER_VALIDATE_EMAIL)) {
+            throw new ApiException('INVITATION_NOT_READY', 'Check the sign-in link and email settings before creating this business.', 409);
+        }
+
         $existingOwner = auth()->getProvider()->findByCredentials(['email' => $ownerEmail]);
         if ($existingOwner !== null) {
             if (! $existingOwner->active || $existingOwner->inGroup('platform_admin')) {
@@ -412,6 +455,8 @@ SQL, [$userId])->getRowArray();
             $membershipInvariants->assertUserMayActivate((int) $existingOwner->id);
             $membershipInvariants->assertUserMayBeInvitedAsPrimaryOwner((int) $existingOwner->id);
         }
+
+        return $existingOwner !== null;
     }
 
     /** @return array{user_id: int, identity_reused: bool} */

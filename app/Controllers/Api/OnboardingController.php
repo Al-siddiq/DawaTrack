@@ -12,6 +12,24 @@ use Throwable;
 
 final class OnboardingController extends BaseController
 {
+    public function check()
+    {
+        try {
+            $data = Services::onboardingService()->check($this->request->getJSON(true) ?? []);
+            return ApiResponse::success($this->response, $data, Services::requestContext()->requestId());
+        } catch (ApiException $exception) {
+            return ApiResponse::error($this->response, $exception->errorCode, $exception->getMessage(),
+                Services::requestContext()->requestId(), $exception->status, $exception->details);
+        } catch (Throwable $exception) {
+            log_message('error', 'tenant.onboarding_check_failed {request_id} {exception_class}', [
+                'request_id' => Services::requestContext()->requestId(),
+                'exception_class' => $exception::class,
+            ]);
+            return ApiResponse::error($this->response, 'ONBOARDING_CHECK_FAILED',
+                'We could not check this business. Please check again before creating it.', Services::requestContext()->requestId(), 500);
+        }
+    }
+
     public function create()
     {
         try {

@@ -1,10 +1,11 @@
 # Phase 9 — WP1 Implementation Report and Local Verification
 
 **Work package:** WP1 — Platform Admin Foundation, Dashboard and Tenant Discovery  
-**Status:** ACCEPTED BY OWNER — 28 November 2026.  
+**Status:** Owner accepted on 28 November 2026 after manual verification.  
 **Authorization:** Owner approved and authorized WP1 on 28 November 2026.  
 **Branch:** `docs/phase-9-strategic-implementation-plan`  
-**Owner acceptance:** The Owner reports completing local manual verification and explicitly accepted WP1 on 28 November 2026. Case-by-case execution evidence was not attached to this repository update.  
+**Owner local manual verification:** Reported complete; WP1 explicitly accepted on 28 November 2026.  
+**Connector-side PHP/MySQL/browser runtime checks:** Not executed in this environment; see the Owner acceptance record for the package-level decision.  
 **Production deployment:** Not performed.
 
 ## 1. Delivered implementation
@@ -209,8 +210,10 @@ Use the authenticated browser session and browser Developer Tools Network panel.
 
 ## 6. Manual acceptance register
 
-**Owner acceptance recorded:** On 28 November 2026, the Owner stated that WP1 had been manually verified and accepted. This satisfies the WP1 acceptance gate and authorizes progression to WP2. Individual WP1-M01 through WP1-M38 observations/evidence were not included in the acceptance message; preserve any local screenshots, request logs, fixture reconciliation and case notes in the project evidence register if a later audit requires them. This report does not invent per-case observations.
+On 28 November 2026 the Owner explicitly confirmed that WP1 was manually verified and accepted. This is the controlling package-level acceptance decision. The individual observations for WP1-M01 through WP1-M38 were not separately supplied in the acceptance message and are therefore not reconstructed or fabricated in this report. The acceptance record is [here](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md).
 
-## 7. Acceptance record
+## 7. Acceptance and next package
 
-WP1 was manually verified and explicitly accepted by the Owner on 28 November 2026. The WP1 gate is closed. The PR remains a code-review/integration artifact and has not been merged or deployed to production. WP2 may proceed on a stacked branch based on the accepted WP1 branch.
+WP1 was explicitly accepted by the Owner on 28 November 2026 after manual verification. The package-level acceptance record is [here](../acceptance/2026-11-28-phase-09-wp1-owner-acceptance.md). The cumulative PR remains open and unmerged; acceptance does not imply merge or production deployment.
+
+WP2 source inventory and detailed implementation contract are now prepared. WP2 implementation begins only after the Owner approves that contract.

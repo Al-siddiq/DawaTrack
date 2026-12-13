@@ -255,15 +255,34 @@ export const AdminApp = {
         reason: "",
       }));
     }
-    async function onboard() {
+    const review = ref(null);
+    async function reviewOnboarding() {
       if (!can("platform.onboard")) return;
+      review.value = null;
+      const details = { ...form };
+      await run(async () => {
+        const response = await phaseOneApi.checkOnboarding(details);
+        if (Object.keys(details).some((key) => form[key] !== details[key])) {
+          error.value = "The details changed. Please check them again.";
+          return;
+        }
+        review.value = response.data;
+        step.value = 2;
+      });
+    }
+    async function onboard() {
+      if (!can("platform.onboard") || !review.value?.ready) return;
       await run(async () => {
         const response = await phaseOneApi.onboard(form);
         Object.keys(result).forEach((key) => delete result[key]);
         Object.assign(result, response.data);
         step.value = 3;
       }, "Tenant onboarding created. Owner invitation delivery is shown below.");
-      if (error.value) step.value = 1;
+      if (error.value) {
+        review.value = null;
+        step.value = 1;
+        error.value += " Review the same details again to check whether the business was saved.";
+      }
     }
     async function domainAction(domain, command, ready) {
       if (!can("platform.domains") || blocked.value) return;
@@ -900,8 +919,7 @@ export const AdminApp = {
               onSubmit: (event) => {
                 event.preventDefault();
                 if (!blocked.value) {
-                  clearErrors();
-                  step.value = 2;
+                  reviewOnboarding();
                 }
               },
             },
@@ -922,6 +940,12 @@ export const AdminApp = {
         step.value === 2 &&
           h("section", { class: "commercial-card" }, [
             h("h3", "Review Tenant and Primary Owner details"),
+            review.value?.ready
+              ? note("Ready to create " + review.value.hostname + ". " +
+                  (review.value.owner_identity_reused ? "The Owner already has an account." : "A new Owner account will be created.") +
+                  " Email delivery has not been tested.")
+              : note("This business was already saved. Reference " + review.value?.tenant_public_id +
+                  ". Check Tenant details before sending another invitation.", "warning"),
             facts(
               fields.map(([key, label]) => [label, form[key] || "Not provided"]),
             ),
@@ -939,7 +963,7 @@ export const AdminApp = {
               action(
                 "Create Tenant and send invitation",
                 onboard,
-                blocked.value,
+                blocked.value || !review.value?.ready,
                 "btn-primary",
                 {
                   loading: busy.value,
