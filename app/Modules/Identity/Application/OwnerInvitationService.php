@@ -154,8 +154,8 @@ SQL, [$membershipPublicId])->getRowArray();
                 throw $exception;
             }
 
-            if (! $recovery) {
-                $this->sessionRevocation->revokeAll((int) $membership['user_id']);
+            if (! $recovery && ! $this->sessionRevocation->revokeAfterOwnerChange((int) $membership['user_id'])) {
+                throw new ApiException('OWNER_SESSION_REVOCATION_FAILED', 'Earlier sessions could not be closed. No email was sent. Check the session service before resending the invitation.', 503);
             }
         } finally {
             $this->releaseLock();

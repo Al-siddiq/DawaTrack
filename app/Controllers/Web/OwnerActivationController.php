@@ -82,8 +82,12 @@ final class OwnerActivationController extends BaseController
         }
 
         try {
-            Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword);
+            $activation = Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword);
             session()->removeTempdata('magicLogin');
+            if (! $activation['sessions_revoked']) {
+                auth()->logout();
+                return redirect()->to(site_url('login'))->with('error', 'Your account is active, but we could not close earlier sessions. Contact support to check your account before signing in again.');
+            }
             return redirect()->to(site_url('/'))->with('message', 'Your Owner access is active. Welcome to DawaTrack.');
         } catch (ApiException $exception) {
             return redirect()->to(site_url('owner/activate'))->with('error', $exception->getMessage());

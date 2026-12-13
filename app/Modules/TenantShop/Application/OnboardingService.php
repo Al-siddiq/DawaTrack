@@ -167,7 +167,7 @@ final class OnboardingService
     /**
      * Completes a Primary Owner invitation after Shield magic-link authentication.
      *
-     * @return array{tenant_public_id: string, shop_public_id: string, trial_public_id: string, password_changed: bool}
+     * @return array{tenant_public_id: string, shop_public_id: string, trial_public_id: string, password_changed: bool, sessions_revoked: bool}
      */
     public function completeOwnerActivation(int $userId, ?string $newPassword = null): array
     {
@@ -309,9 +309,10 @@ SQL, [$userId])->getRowArray();
                 throw $exception;
             }
 
+            $result['sessions_revoked'] = true;
             if ($passwordChanged) {
                 $revocation = $this->sessionRevocation ?? service('userSessionRevocation');
-                $revocation->revokeAll($userId);
+                $result['sessions_revoked'] = $revocation->revokeAfterOwnerChange($userId);
                 $revocation->clearSessionMarker();
                 $revocation->markCurrentSession();
             }

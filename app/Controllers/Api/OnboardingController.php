@@ -34,6 +34,9 @@ final class OnboardingController extends BaseController
                     'exception_class' => $deliveryFailure::class,
                 ]);
                 $result['invitation_delivery_status'] = 'FAILED';
+                if ($deliveryFailure instanceof ApiException && $deliveryFailure->errorCode === 'OWNER_SESSION_REVOCATION_FAILED') {
+                    $result['sessions_revoked'] = false;
+                }
             }
 
             return ApiResponse::success($this->response, $result, Services::requestContext()->requestId(), 201);

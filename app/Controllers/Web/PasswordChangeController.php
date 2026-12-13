@@ -169,7 +169,7 @@ final class PasswordChangeController extends BaseController
         /*
          * Existing sessions should not survive a credential change.
          */
-        service('userSessionRevocation')->revokeAll((int) $user->id);
+        $revoked = service('userSessionRevocation')->revokeAfterOwnerChange((int) $user->id);
         service('userSessionRevocation')->clearSessionMarker();
 
         if ($user->inGroup('platform_admin')) {
@@ -177,6 +177,14 @@ final class PasswordChangeController extends BaseController
                 (int) $user->id,
                 'Platform Administrator password changed.'
             );
+        }
+
+        if (! $revoked) {
+            session()->removeTempdata('magicLogin');
+            auth()->logout();
+            return redirect()
+                ->to(service('sameOriginUrl')->to('login'))
+                ->with('error', 'Your password changed, but we could not close earlier sessions. Contact support to check your account.');
         }
 
         if ($magicLinkSession && ! $user->inGroup('platform_admin')) {

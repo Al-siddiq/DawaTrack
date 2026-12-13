@@ -31,7 +31,7 @@ final class OwnerLifecycleService
     }
 
     /**
-     * @return array{tenant_public_id: string, owner_membership_public_id: string, former_owner_user_id: int}
+     * @return array{tenant_public_id: string, owner_membership_public_id: string, former_owner_user_id: int, sessions_revoked: bool}
      */
     public function reassign(
         string $tenantPublicId,
@@ -249,8 +249,9 @@ SQL, [$tenantPublicId])->getRowArray();
                 throw $exception;
             }
 
-            $this->sessionRevocation->revokeAll($formerOwnerUserId);
-            $this->sessionRevocation->revokeAll($targetUserId);
+            $formerRevoked = $this->sessionRevocation->revokeAfterOwnerChange($formerOwnerUserId);
+            $targetRevoked = $this->sessionRevocation->revokeAfterOwnerChange($targetUserId);
+            $result['sessions_revoked'] = $formerRevoked && $targetRevoked;
         } finally {
             $this->releaseLock();
         }

@@ -18,9 +18,26 @@ final class UserSessionRevocationService
     ) {
     }
 
-    public function revokeAll(int $userId): void
+    public function revokeAll(int $userId): bool
     {
-        $this->cache->save(self::CACHE_PREFIX . $userId, microtime(true), 2_592_000);
+        return $this->cache->save(self::CACHE_PREFIX . $userId, microtime(true), 2_592_000);
+    }
+
+    /** A committed Owner change cannot be rolled back if the cache is unavailable. */
+    public function revokeAfterOwnerChange(int $userId): bool
+    {
+        try {
+            // The fallback dummy cache accepts writes without persisting them.
+            $started = microtime(true);
+            if ($this->revokeAll($userId) && (float) $this->cache->get(self::CACHE_PREFIX . $userId) >= $started) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Treat cache exceptions and rejected writes alike.
+        }
+
+        log_message('error', 'owner_session_revocation_failed');
+        return false;
     }
 
     public function currentSessionIsRevoked(int $userId): bool

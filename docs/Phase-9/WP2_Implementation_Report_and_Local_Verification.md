@@ -209,3 +209,14 @@ Also verify Admin Owner controls are unavailable without `platform.tenants`, pro
 ## 8. Acceptance gate
 
 **WP2 remains IN PROGRESS.** Do not mark the manual scenarios PASS from source inspection or JavaScript parsing. Resolve any local failure and repeat the affected tests. WP3 must not commence until the Owner completes local verification and explicitly accepts WP2.
+
+## 9. Local verification update, 13 December 2026
+
+This run supersedes the earlier environment limitations for PHP and JavaScript only. WP2 remains in progress.
+
+- Removed the malformed trailing copy of the service registrations after the class closing brace. The original file failed PHP parsing at line 157.
+- Cleared previous onboarding results before rendering another business. Kept the source and built Admin module in sync.
+- Checked cache writes and read-back after Owner changes. A transfer attempts both revocations and reports incomplete session closure separately from delivery. A warning requires support verification, not another transfer. Revocation failure does not reverse a committed change.
+- PHP 8.4.28 syntax checks passed for 337 application and test files. CI4 4.7.3 listed routes. PHPUnit passed 8 tests with 12 assertions. The isolated Admin action checks passed with `node tests/contracts/wp9-wp2-ui.mjs`. These checks do not exercise live database transactions or a browser.
+- MySQL 8.4 initialized a disposable data directory but the host denied UNIX socket creation. No application migrations ran. SMTP delivery, database scenarios, authenticated browser journeys, permissions, concurrency and Owner acceptance remain open. No production systems were used.
+- The frontend build also regenerated unrelated Shop files. Those differences were excluded from this package and require separate verification before release.
