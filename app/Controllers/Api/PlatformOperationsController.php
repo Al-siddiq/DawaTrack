@@ -30,7 +30,7 @@ final class PlatformOperationsController extends BaseController
 
     public function tenantDetail(string $tenantPublicId)
     {
-        return $this->run(fn () => $this->ok((new PlatformTenantDetailQuery(db_connect()))->find($tenantPublicId)));
+        return $this->run(fn () => $this->ok((new PlatformTenantDetailQuery(db_connect()))->find($tenantPublicId, auth()->user()->can('platform.tenants'))));
     }
 
     public function ownerInvitation(string $tenant)
@@ -71,15 +71,15 @@ final class PlatformOperationsController extends BaseController
                 (int) auth()->id(),
                 (is_string($input['reason'] ?? null) ? $input['reason'] : ''),
                 (($input['confirmed'] ?? null) === true),
+                is_string($input['target_name'] ?? null) ? $input['target_name'] : '',
             );
             $membershipPublicId = $result['owner_membership_public_id'];
-            unset($result['former_owner_user_id']);
             try {
                 $access = service('ownerInvitationService')->issueForMembership(
                     $membershipPublicId,
                     (int) auth()->id(),
                     (string) ($input['reason'] ?? 'Primary Owner reassignment access handover.'),
-                    true,
+                    transfer: true,
                 );
                 $result['new_owner_access_delivery_status'] = $access['delivery_status'];
             } catch (Throwable $deliveryFailure) {

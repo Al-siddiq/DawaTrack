@@ -29,7 +29,10 @@ $routes->get('change-password', 'Web\\PasswordChangeController::show', ['as' => 
 
 $routes->post('change-password', 'Web\\PasswordChangeController::update', ['filter' => 'authenticated',]);
 
-service('auth')->routes($routes, ['except' => ['register', 'logout']]);
+service('auth')->routes($routes, ['except' => ['register', 'logout', 'magic-link']]);
+$routes->get('login/magic-link', 'Web\MagicLinkController::loginView', ['as' => 'magic-link']);
+$routes->post('login/magic-link', 'Web\MagicLinkController::loginAction');
+$routes->get('login/verify-magic-link', 'Web\MagicLinkController::verify', ['as' => 'verify-magic-link']);
 
 $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->get('health/live', 'Api\HealthController::live', ['as' => 'api.health.live']);

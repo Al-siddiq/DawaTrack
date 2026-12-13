@@ -64,7 +64,7 @@ export const AdminApp = {
       tenantDetail = ref(null),
       tenantDetailLoading = ref(false),
       operationForms = reactive({}),
-      ownerActionForm = reactive({ target_email: "", reason: "" });
+      ownerActionForm = reactive({ target_name: "", target_email: "", reason: "" });
     const form = reactive({
       business_name: "",
       shop_name: "",
@@ -729,8 +729,8 @@ export const AdminApp = {
       if (!reason) { error.value = "Enter why Owner access recovery is required."; return; }
       if (!(await confirmation.ask({
         title: "Send Owner access recovery?",
-        message: "A fresh one-time sign-in link will be emailed to the current Primary Owner. Any previous unused magic link will stop working.",
-        confirm: "Send recovery link",
+        message: "This ends earlier sessions and cancels old links. The Owner must set a new password. We will email a fresh link.",
+        confirm: "Require password reset",
       }))) return;
       let delivery = "FAILED";
       await run(async () => {
@@ -742,7 +742,7 @@ export const AdminApp = {
         tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
         ownerActionForm.reason = "";
       }, "Owner access recovery request processed.");
-      if (!error.value && delivery === "FAILED") notice.value = "The access link was prepared, but the email was not delivered. Retry when email service is available.";
+      if (!error.value && delivery === "FAILED") notice.value = "A password reset is required. The email was not delivered. Retry recovery when email is available.";
     }
     async function ownerReassignAction() {
       const data = tenantDetail.value;
@@ -752,36 +752,35 @@ export const AdminApp = {
       const targetEmail = ownerActionForm.target_email.trim();
       if (!targetEmail || !reason) { error.value = "Enter the new Owner email and the reason for the transfer."; return; }
       if (!(await confirmation.ask({
-        title: "Transfer Primary Owner responsibility?",
-        message: "Current Owner: " + (owner.owner_name || owner.owner_email) + ". New Owner: " + targetEmail + ". The former Owner's sessions and remembered access will be revoked. This action cannot be undone automatically.",
-        confirm: "Confirm Owner transfer",
+        title: "Invite a new Primary Owner?",
+        message: "Current Owner: " + (owner.owner_name || owner.owner_email) + ". New Owner: " + targetEmail + ". The current Owner keeps access until the new Owner accepts. Acceptance ends the former Owner’s access.",
+        confirm: "Send invitation",
         danger: true,
       }))) return;
-      let transferred = false;
-      let sessionsRevoked = false;
+      let invited = false;
       let delivery = "FAILED";
       await run(async () => {
         const response = await phaseOneApi.ownerReassign(data.tenant.public_id, {
           current_owner_membership_public_id: owner.membership_public_id,
           target_email: targetEmail,
+          target_name: ownerActionForm.target_name.trim(),
           reason,
           confirmed: true,
         });
-        transferred = true;
-        sessionsRevoked = response.data.sessions_revoked === true;
+        invited = response.data.membership_status === "INVITED";
         delivery = response.data.new_owner_access_delivery_status;
         tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
-        ownerActionForm.target_email = "";
-        ownerActionForm.reason = "";
-      }, "Primary Owner responsibility transferred.");
-      if (!transferred) return;
-      const warnings = [];
-      if (!sessionsRevoked) warnings.push("We could not confirm that earlier sessions were closed. Contact support to check both accounts. Do not repeat the transfer.");
-      if (delivery === "FAILED") warnings.push("The access email was not delivered. Use Owner recovery to retry.");
-      if (error.value) warnings.push("Refresh the business details before continuing.");
-      if (warnings.length) {
+        if (delivery === "SENT") {
+          ownerActionForm.target_email = "";
+          ownerActionForm.target_name = "";
+          ownerActionForm.reason = "";
+        }
+      }, "Invitation sent. The current Owner stays in control until the new Owner accepts.");
+      if (invited && (delivery !== "SENT" || error.value)) {
         notice.value = "";
-        error.value = "Ownership was transferred. " + warnings.join(" ");
+        error.value = delivery !== "SENT"
+          ? "Invitation saved, but email delivery failed. The current Owner still has access. Send the invitation again to the same email."
+          : "Invitation sent. Refresh the details to see the current Owner.";
       }
     }
     function tenantDetailView() {
@@ -812,20 +811,30 @@ export const AdminApp = {
           ["Invited", data.primary_owner.invited_at || "Not invited"],
           ["Activated", data.primary_owner.activated_at || "Not activated"],
         ]),
-        can("platform.tenants") && data.primary_owner.membership_status === "INVITED" && h("section", { class: "commercial-card" }, [
+        can("platform.tenants") && tenant.status === "ONBOARDING" && data.primary_owner.membership_status === "INVITED" && h("section", { class: "commercial-card" }, [
           h("p", "The Tenant and Shop are pending. The Owner must accept the invitation before access is activated."),
           field("owner-action-reason", "Reason for resending invitation", ownerActionForm.reason, value => { ownerActionForm.reason = value; }, { required: true, disabled: blocked.value }),
           action("Resend Owner invitation", ownerInvitationAction, blocked.value, "btn-primary"),
         ]),
-        can("platform.tenants") && data.primary_owner.membership_status === "ACTIVE" && h("section", { class: "commercial-card" }, [
+        can("platform.tenants") && tenant.status === "ACTIVE" && data.primary_owner.membership_status === "ACTIVE" && h("section", { class: "commercial-card" }, [
           h("h4", "Owner access recovery"),
           field("owner-action-reason", "Reason for access recovery or transfer", ownerActionForm.reason, value => { ownerActionForm.reason = value; }, { required: true, disabled: blocked.value }),
-          action("Send Owner access recovery link", ownerRecoveryAction, blocked.value, "btn-outline-primary"),
+          action("Reset Owner access", ownerRecoveryAction, blocked.value, "btn-outline-primary"),
           h("hr"),
           h("h4", "Reassign Primary Owner"),
-          field("owner-target-email", "New Owner's existing DawaTrack email", ownerActionForm.target_email, value => { ownerActionForm.target_email = value; }, { type: "email", required: true, disabled: blocked.value }),
-          note("The new Owner must already have an active DawaTrack account and must not have active access to another Tenant."),
-          action("Review and transfer ownership", ownerReassignAction, blocked.value, "btn-outline-danger"),
+          data.pending_owner_invitations?.length > 0 && h("div", [
+            h("h5", "Pending invitations (latest 20)"),
+            ...data.pending_owner_invitations.map(invite => facts([
+              ["Invited email", invite.email],
+              ["Invited", invite.invited_at],
+              ["Owner check", invite.expected_owner === data.primary_owner.membership_public_id
+                ? "Waiting for acceptance" : "Owner changed. Send a new invitation."],
+            ])),
+          ]),
+          field("owner-target-name", "New Owner’s name (needed for a new account)", ownerActionForm.target_name, value => { ownerActionForm.target_name = value; }, { disabled: blocked.value }),
+          field("owner-target-email", "New Owner’s email", ownerActionForm.target_email, value => { ownerActionForm.target_email = value; }, { type: "email", required: true, disabled: blocked.value }),
+          note("The new Owner cannot have active access to a business or be a Staff member here. To resend an invitation, use the same email."),
+          action("Review and invite Owner", ownerReassignAction, blocked.value, "btn-outline-danger"),
         ]),
         h("h3", "Shop details"),
         shop ? facts([

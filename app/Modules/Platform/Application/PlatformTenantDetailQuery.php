@@ -15,7 +15,7 @@ final class PlatformTenantDetailQuery
     }
 
     /** @return array<string, mixed> */
-    public function find(string $publicId): array
+    public function find(string $publicId, bool $showInvitations = false): array
     {
         if (! preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/i', $publicId)) {
             throw new ApiException('RESOURCE_NOT_FOUND', 'Tenant not found.', 404);
@@ -73,6 +73,22 @@ WHERE m.tenant_id = ?
 ORDER BY CASE WHEN m.status = 'ACTIVE' THEN 0 ELSE 1 END, m.created_at DESC
 LIMIT 1
 SQL, [$tenantId])->getRowArray();
+        $invitations = [];
+        if ($showInvitations && $tenant['tenant_status'] === 'ACTIVE') {
+            $invitations = $this->db->query(<<<'SQL'
+SELECT i.secret AS email, a.created_at AS invited_at,
+       JSON_UNQUOTE(JSON_EXTRACT(a.change_metadata, '$.expected_owner_public_id')) AS expected_owner
+FROM tenant_memberships m
+JOIN auth_identities i ON i.user_id = m.user_id AND i.type = 'email_password'
+JOIN audit_events a ON a.id = (
+    SELECT MAX(e.id) FROM audit_events e
+    WHERE e.tenant_id = m.tenant_id AND e.resource_type = 'tenant_membership'
+      AND e.resource_public_id = m.public_id AND e.action_code = 'owner.transfer_invited'
+)
+WHERE m.tenant_id = ? AND m.role = 'PRIMARY_OWNER' AND m.status = 'INVITED'
+ORDER BY a.id DESC LIMIT 20
+SQL, [$tenantId])->getResultArray();
+        }
         $staffCount = (int) $this->db->table('tenant_memberships')
             ->where(['tenant_id' => $tenantId, 'role' => 'STAFF', 'status' => 'ACTIVE'])
             ->countAllResults();
@@ -199,6 +215,7 @@ SQL, [$tenantId, $asOf])->getResultArray();
                 'timezone_name' => $tenant['timezone_name'],
                 'currency_code' => $tenant['currency_code'],
             ],
+            'pending_owner_invitations' => $invitations,
             'primary_owner' => [
                 'membership_public_id' => $owner['membership_public_id'] ?? null,
                 'membership_status' => $owner['membership_status'] ?? 'NOT_FOUND',

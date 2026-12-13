@@ -167,9 +167,9 @@ final class OnboardingService
     /**
      * Completes a Primary Owner invitation after Shield magic-link authentication.
      *
-     * @return array{tenant_public_id: string, shop_public_id: string, trial_public_id: string, password_changed: bool, sessions_revoked: bool}
+     * @return array{tenant_public_id: string, shop_public_id: string, trial_public_id: string|null, password_changed: bool, sessions_revoked: bool}
      */
-    public function completeOwnerActivation(int $userId, ?string $newPassword = null): array
+    public function completeOwnerActivation(int $userId, ?string $newPassword, string $invitationId): array
     {
         $this->acquireLock();
         try {
@@ -195,13 +195,25 @@ LIMIT 1
 FOR UPDATE
 SQL, [$userId])->getRowArray();
 
-                if ($membership === null || $membership['tenant_status'] !== 'ONBOARDING' || $membership['shop_status'] !== 'INACTIVE') {
+                $transfer = ($membership['tenant_status'] ?? null) === 'ACTIVE';
+                if ($membership === null || (! $transfer && ($membership['tenant_status'] !== 'ONBOARDING'
+                    || $membership['shop_status'] !== 'INACTIVE' || $membership['membership_public_id'] !== $invitationId))) {
                     throw new ApiException('OWNER_INVITATION_NOT_PENDING', 'There is no pending Owner invitation to activate.', 409);
                 }
                 if ($this->database->table('tenant_memberships')
                     ->where(['user_id' => $userId, 'role' => 'PRIMARY_OWNER', 'status' => 'INVITED'])
                     ->countAllResults() !== 1) {
                     throw new ApiException('OWNER_INVITATION_AMBIGUOUS', 'The Owner invitation state needs Platform Administrator review.', 409);
+                }
+                if (! $transfer && (
+                    $this->database->table('tenant_memberships')->where(['tenant_id' => $membership['tenant_id'], 'role' => 'PRIMARY_OWNER', 'status' => 'ACTIVE'])->countAllResults() !== 0
+                    || $this->database->table('subscriptions')->where('tenant_id', $membership['tenant_id'])->countAllResults() !== 0
+                    || $this->database->table('shop_domains')->where([
+                        'tenant_id' => $membership['tenant_id'], 'shop_id' => $membership['shop_id'],
+                        'domain_type' => 'PLATFORM_SUBDOMAIN', 'verification_status' => 'VERIFIED', 'is_active' => 1,
+                    ])->countAllResults() !== 1
+                )) {
+                    throw new ApiException('OWNER_INVARIANT_FAILED', 'Ask the administrator to check this business before activation.', 409);
                 }
                 $membershipInvariants = new MembershipInvariantService($this->database);
                 $membershipInvariants->assertUserMayBeInvitedAsPrimaryOwner($userId, (int) $membership['tenant_id']);
@@ -211,7 +223,7 @@ SQL, [$userId])->getRowArray();
                 if ($this->database->table('sync_generations')->where('status', 'ACTIVE')->countAllResults() !== 1) {
                     throw new ApiException('SYNC_GENERATION_REQUIRED', 'The platform recovery generation is not ready. Contact the Platform Administrator.', 409);
                 }
-                if ($this->database->table('subscription_plans')->where(['code' => 'TRIAL', 'is_active' => 1])->countAllResults() !== 1) {
+                if (! $transfer && $this->database->table('subscription_plans')->where(['code' => 'TRIAL', 'is_active' => 1])->countAllResults() !== 1) {
                     throw new ApiException('TRIAL_PLAN_REQUIRED', 'The Trial plan is not available. Contact the Platform Administrator.', 409);
                 }
 
@@ -243,39 +255,6 @@ SQL, [$userId])->getRowArray();
                     $passwordChanged = true;
                 }
 
-                $this->database->table('tenant_memberships')->where('id', (int) $membership['membership_id'])->update([
-                    'status' => 'ACTIVE',
-                    'activated_at' => $now,
-                    'deactivated_at' => null,
-                    'updated_at' => $now,
-                ]);
-                $this->database->table('tenants')->where('id', (int) $membership['tenant_id'])->update([
-                    'status' => 'ACTIVE',
-                    'activated_at' => $now,
-                    'updated_at' => $now,
-                ]);
-                $this->database->table('shops')->where('id', (int) $membership['shop_id'])->update([
-                    'status' => 'ACTIVE',
-                    'activated_at' => $now,
-                    'deactivated_at' => null,
-                    'updated_at' => $now,
-                ]);
-
-                $trial = $this->createTrial((int) $membership['tenant_id'], $userId, $now);
-                $this->audit->append(new AuditAppendCommand(
-                    actor: AuditActor::tenantUser($userId, (int) $membership['membership_id'], (int) $membership['tenant_id'], (int) $membership['shop_id']),
-                    actionCode: 'owner.activated',
-                    category: AuditCategory::SECURITY,
-                    resourceType: 'tenant_membership',
-                    resourcePublicId: $membership['membership_public_id'],
-                    reason: 'Owner accepted the onboarding invitation.',
-                    metadata: [
-                        'membership_status' => 'ACTIVE',
-                        'tenant_status' => 'ACTIVE',
-                        'shop_status' => 'ACTIVE',
-                        'trial_created' => true,
-                    ],
-                ));
                 if ($passwordChanged) {
                     $this->audit->append(new AuditAppendCommand(
                         actor: AuditActor::identityUser($userId),
@@ -287,12 +266,50 @@ SQL, [$userId])->getRowArray();
                     ));
                 }
 
-                (new ChangeSequenceService($this->database, service('requestContext')))->publish([
-                    new ChangeCommand((int) $membership['tenant_id'], null, 'tenant', $membership['tenant_public_id']),
-                    new ChangeCommand((int) $membership['tenant_id'], (int) $membership['shop_id'], 'shop', $membership['shop_public_id']),
-                    new ChangeCommand((int) $membership['tenant_id'], (int) $membership['shop_id'], 'tenant_membership', $membership['membership_public_id']),
-                    new ChangeCommand((int) $membership['tenant_id'], null, 'subscription', $trial['public_id']),
-                ]);
+                $formerId = null;
+                if ($transfer) {
+                    $formerId = service('ownerLifecycleService')->acceptTransfer($membership, $invitationId);
+                } else {
+                    $this->database->table('tenant_memberships')->where('id', (int) $membership['membership_id'])->update([
+                        'status' => 'ACTIVE',
+                        'activated_at' => $now,
+                        'deactivated_at' => null,
+                        'updated_at' => $now,
+                    ]);
+                    $this->database->table('tenants')->where('id', (int) $membership['tenant_id'])->update([
+                        'status' => 'ACTIVE',
+                        'activated_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                    $this->database->table('shops')->where('id', (int) $membership['shop_id'])->update([
+                        'status' => 'ACTIVE',
+                        'activated_at' => $now,
+                        'deactivated_at' => null,
+                        'updated_at' => $now,
+                    ]);
+
+                    $trial = $this->createTrial((int) $membership['tenant_id'], $userId, $now);
+                    $this->audit->append(new AuditAppendCommand(
+                        actor: AuditActor::tenantUser($userId, (int) $membership['membership_id'], (int) $membership['tenant_id'], (int) $membership['shop_id']),
+                        actionCode: 'owner.activated',
+                        category: AuditCategory::SECURITY,
+                        resourceType: 'tenant_membership',
+                        resourcePublicId: $membership['membership_public_id'],
+                        reason: 'Owner accepted the onboarding invitation.',
+                        metadata: [
+                            'membership_status' => 'ACTIVE',
+                            'tenant_status' => 'ACTIVE',
+                            'shop_status' => 'ACTIVE',
+                            'trial_created' => true,
+                        ],
+                    ));
+                    (new ChangeSequenceService($this->database, service('requestContext')))->publish([
+                        new ChangeCommand((int) $membership['tenant_id'], null, 'tenant', $membership['tenant_public_id']),
+                        new ChangeCommand((int) $membership['tenant_id'], (int) $membership['shop_id'], 'shop', $membership['shop_public_id']),
+                        new ChangeCommand((int) $membership['tenant_id'], (int) $membership['shop_id'], 'tenant_membership', $membership['membership_public_id']),
+                        new ChangeCommand((int) $membership['tenant_id'], null, 'subscription', $trial['public_id']),
+                    ]);
+                }
 
                 if (! $this->database->transCommit()) {
                     throw new ApiException('OWNER_ACTIVATION_FAILED', 'Owner activation could not be committed.', 500);
@@ -301,7 +318,7 @@ SQL, [$userId])->getRowArray();
                 $result = [
                     'tenant_public_id' => $membership['tenant_public_id'],
                     'shop_public_id' => $membership['shop_public_id'],
-                    'trial_public_id' => $trial['public_id'],
+                    'trial_public_id' => $trial['public_id'] ?? null,
                     'password_changed' => $passwordChanged,
                 ];
             } catch (Throwable $exception) {
@@ -310,9 +327,10 @@ SQL, [$userId])->getRowArray();
             }
 
             $result['sessions_revoked'] = true;
-            if ($passwordChanged) {
+            if ($passwordChanged || $transfer) {
                 $revocation = $this->sessionRevocation ?? service('userSessionRevocation');
-                $result['sessions_revoked'] = $revocation->revokeAfterOwnerChange($userId);
+                $formerClosed = $formerId === null || $revocation->revokeAfterOwnerChange($formerId);
+                $result['sessions_revoked'] = $revocation->revokeAfterOwnerChange($userId) && $formerClosed;
                 $revocation->clearSessionMarker();
                 $revocation->markCurrentSession();
             }

@@ -521,8 +521,7 @@ class Auth extends ShieldAuth
                 'm.user_id' => $userId,
                 'm.role' => 'PRIMARY_OWNER',
                 'm.status' => 'INVITED',
-                't.status' => 'ONBOARDING',
-            ])
+            ])->whereIn('t.status', ['ONBOARDING', 'ACTIVE'])
             ->countAllResults() > 0;
     }
 

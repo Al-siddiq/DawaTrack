@@ -26,9 +26,6 @@ final class PasswordChangeController extends BaseController
         }
 
         $magicLinkSession = $this->isMagicLinkSession();
-        if ($magicLinkSession) {
-            session()->setTempdata('magicLogin', true, 1800);
-        }
 
         return view('auth/change_password', ['magicLinkSession' => $magicLinkSession]);
     }
@@ -185,14 +182,6 @@ final class PasswordChangeController extends BaseController
             return redirect()
                 ->to(service('sameOriginUrl')->to('login'))
                 ->with('error', 'Your password changed, but we could not close earlier sessions. Contact support to check your account.');
-        }
-
-        if ($magicLinkSession && ! $user->inGroup('platform_admin')) {
-            service('userSessionRevocation')->markCurrentSession();
-            session()->removeTempdata('magicLogin');
-            return redirect()
-                ->to(service('sameOriginUrl')->to('/'))
-                ->with('message', 'Password changed successfully.');
         }
 
         auth()->logout();

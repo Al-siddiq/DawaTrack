@@ -58,6 +58,7 @@ final class OwnerInvitationService
         int $adminUserId,
         string $reason,
         bool $recovery = false,
+        bool $transfer = false,
     ): array {
         $reason = SensitiveReason::require($reason);
         $this->lock();
@@ -92,18 +93,18 @@ SQL, [$membershipPublicId])->getRowArray();
                     throw new ApiException('RESOURCE_NOT_FOUND', 'Primary Owner not found.', 404);
                 }
                 $expectedMembership = $recovery ? 'ACTIVE' : 'INVITED';
-                $expectedTenant = $recovery ? 'ACTIVE' : 'ONBOARDING';
+                $expectedTenant = ($recovery || $transfer) ? 'ACTIVE' : 'ONBOARDING';
                 if ($membership['membership_status'] !== $expectedMembership || $membership['tenant_status'] !== $expectedTenant) {
                     throw new ApiException('OWNER_STATE_CHANGED', 'The Primary Owner state changed. Refresh the Tenant details and try again.', 409);
                 }
-                if (! $recovery && (int) ($membership['owner_force_reset'] ?? 0) !== 1) {
+                if (! $recovery && ! $transfer && (int) ($membership['owner_force_reset'] ?? 0) !== 1) {
                     throw new ApiException('OWNER_PASSWORD_SETUP_REQUIRED', 'The invited Owner must be required to set a new password.', 409);
                 }
-                if ($this->db->table('tenant_memberships')->where([
+                if ((! $transfer && $this->db->table('tenant_memberships')->where([
                     'tenant_id' => (int) $membership['tenant_id'],
                     'role' => 'PRIMARY_OWNER',
                     'status' => $expectedMembership,
-                ])->countAllResults() !== 1 || $this->db->table('shops')->where('tenant_id', (int) $membership['tenant_id'])->countAllResults() !== 1) {
+                ])->countAllResults() !== 1) || $this->db->table('shops')->where('tenant_id', (int) $membership['tenant_id'])->countAllResults() !== 1) {
                     throw new ApiException('OWNER_INVARIANT_FAILED', 'The Tenant Owner or Shop relationship needs Platform Administrator review.', 409);
                 }
 
@@ -112,30 +113,24 @@ SQL, [$membershipPublicId])->getRowArray();
                     throw new ApiException('RESOURCE_NOT_FOUND', 'Primary Owner not found.', 404);
                 }
 
-                helper('text');
-                $token = random_string('crypto', 20);
-                $expires = Time::now()->addSeconds(setting('Auth.magicLinkLifetime'));
-                $identityModel = model(UserIdentityModel::class);
-                $identityModel->deleteIdentitiesByType($user, Session::ID_TYPE_MAGIC_LINK);
-                if (! $recovery) {
+                if ($recovery) {
+                    $user->forcePasswordReset();
+                    if (! $user->requiresPasswordReset()) {
+                        throw new ApiException('OWNER_RESET_FAILED', 'Password reset could not be required.', 500);
+                    }
+                }
+                if (! $transfer) {
                     $this->db->table('auth_remember_tokens')->where('user_id', (int) $membership['user_id'])->delete();
                     $this->db->table('auth_identities')
                         ->where('user_id', (int) $membership['user_id'])
                         ->whereIn('type', ['access_token', 'hmac_sha256', 'email_2fa'])
                         ->delete();
                 }
-                if ($identityModel->insert([
-                    'user_id' => (int) $membership['user_id'],
-                    'type' => Session::ID_TYPE_MAGIC_LINK,
-                    'secret' => $token,
-                    'expires' => $expires,
-                ]) === false) {
-                    throw new ApiException('OWNER_INVITATION_FAILED', 'The Owner access link could not be prepared.', 500);
-                }
+                [$token, $expires] = $this->replaceLink($user);
 
                 $this->audit->append(new AuditAppendCommand(
                     actor: AuditActor::platformUser($adminUserId, (int) $membership['tenant_id'], (int) $membership['shop_id']),
-                    actionCode: $recovery ? 'owner.recovery_requested' : 'owner.invitation_issued',
+                    actionCode: $recovery ? 'owner.credentials_reset' : 'owner.invitation_issued',
                     category: AuditCategory::SECURITY,
                     resourceType: 'tenant_membership',
                     resourcePublicId: $membership['membership_public_id'],
@@ -154,7 +149,10 @@ SQL, [$membershipPublicId])->getRowArray();
                 throw $exception;
             }
 
-            if (! $recovery && ! $this->sessionRevocation->revokeAfterOwnerChange((int) $membership['user_id'])) {
+            if (! $transfer && ! $this->sessionRevocation->revokeAfterOwnerChange((int) $membership['user_id'])) {
+                if ($recovery) {
+                    throw new ApiException('OWNER_SESSION_REVOCATION_FAILED', 'Password reset is required, but earlier sessions could not be confirmed closed. Contact support before retrying recovery.', 503);
+                }
                 throw new ApiException('OWNER_SESSION_REVOCATION_FAILED', 'Earlier sessions could not be closed. No email was sent. Check the session service before resending the invitation.', 503);
             }
         } finally {
@@ -166,6 +164,53 @@ SQL, [$membershipPublicId])->getRowArray();
             'delivery_status' => $delivered ? 'SENT' : 'FAILED',
             'expires_at' => $expires->toDateTimeString(),
         ];
+    }
+
+    /** Public sign-in help has no authority to change an Owner or require a reset. */
+    public function requestSignInLink(string $email): void
+    {
+        $this->lock();
+        try {
+            $this->db->transException(true)->transBegin();
+            try {
+                $user = auth()->getProvider()->findByCredentials(['email' => $email]);
+                if ($user === null || ! $user->active) {
+                    $this->db->transRollback();
+                    return;
+                }
+                [$token] = $this->replaceLink($user);
+                if (! $this->db->transCommit()) {
+                    throw new ApiException('SIGN_IN_LINK_FAILED', 'The link could not be prepared.', 500);
+                }
+            } catch (Throwable $error) {
+                $this->db->transRollback();
+                throw $error;
+            }
+        } finally {
+            $this->releaseLock();
+        }
+
+        $this->sendMagicLink($user->email, $user, $token);
+    }
+
+    /** @return array{string, Time} */
+    private function replaceLink(object $user): array
+    {
+        helper('text');
+        $token = random_string('crypto', 20);
+        $expires = Time::now()->addSeconds(setting('Auth.magicLinkLifetime'));
+        $identityModel = model(UserIdentityModel::class);
+        $identityModel->deleteIdentitiesByType($user, Session::ID_TYPE_MAGIC_LINK);
+        if ($identityModel->insert([
+            'user_id' => (int) $user->id,
+            'type' => Session::ID_TYPE_MAGIC_LINK,
+            'secret' => $token,
+            'expires' => $expires,
+        ]) === false) {
+            throw new ApiException('OWNER_INVITATION_FAILED', 'The Owner access link could not be prepared.', 500);
+        }
+
+        return [$token, $expires];
     }
 
     private function sendMagicLink(string $recipient, object $user, string $token): bool

@@ -1,7 +1,7 @@
 # Phase 9 — WP2 Implementation Report and Local Verification
 
 **Work package:** WP2 — Tenant Onboarding and Primary Owner Lifecycle
-**Status:** In progress. See section 10 for current verification.
+**Status:** In progress. See section 11 for current verification.
 **Dependency:** WP1 manually verified and accepted by the Owner on 28 November 2026.
 **Branch:** `phase-9/wp2-tenant-onboarding-primary-owner`
 **Schema migrations:** None added.
@@ -43,7 +43,7 @@ Updated:
 - `app/Config/Routes.php`
 - `app/Modules/Identity/Application/MembershipInvariantService.php`
 
-Shield's existing one-time magic-link flow is reused. The invited Owner is routed to an authenticated activation screen. If the email/password identity is force-reset, the Owner sets their own password using the verified magic-link session; no current/temporary password is requested. The setup session is bounded and refreshed only after the Owner reaches the activation page. If it expires, the Owner is signed out and directed to request a fresh link.
+Shield's existing one-time magic-link flow is reused. The invited Owner is routed to an authenticated activation screen. If the email/password identity is force-reset, the Owner sets their own password using the verified magic-link session; no current/temporary password is requested. The setup form requires a current Shield magic-login marker and a matching session-bound invitation reference. If it expires, the Owner is signed out and directed to request a fresh link.
 
 Owner activation is atomic:
 1. Revalidates exactly one invited Primary Owner membership and exactly one Shop.
@@ -59,7 +59,7 @@ A failed operation rolls back the password/force-reset change, Tenant/Shop/membe
 
 ### Owner recovery and invitation resend
 
-The Identity service issues a fresh Shield magic-link identity, invalidating the prior unused magic link. Initial invitations/resends also invalidate the pending Owner's remembered credentials, non-password API/2FA identities and prior sessions; active Owner recovery does not unnecessarily log out the current Owner. It requires a bounded reason and the current reviewed Owner membership public UUID. It records `owner.invitation_issued` or `owner.recovery_requested` in the same transaction as token identity creation. Email delivery occurs after commit and is reported separately; the token is never returned.
+Recovery checks the reviewed active membership under the membership lock. It requires a password reset through Shield, clears prior links and remembered credentials, and records owner.credentials_reset before commit. Revocation follows commit, then email delivery. Failed revocation is reported and blocks sending. Password change signs the user out. Public requests do not force a reset and give the same outward response for valid email formats.
 
 The existing Shield password-change page now permits a one-time magic-link-authenticated user with a force-reset requirement to choose a password without entering an unknown current password. Normal password-based forced-reset behavior is preserved. Platform Admin MFA is still cleared and the Platform Admin is signed out after a password change.
 
@@ -80,14 +80,10 @@ The reassignment operation:
 - Requires an active Tenant, current Owner membership public UUID, valid target email, non-empty reason and strict boolean confirmation.
 - Rechecks the current Owner under the shared `dawatrack:identity-membership` advisory lock and a database transaction.
 - Rejects inactive/Platform identities, self-transfer, target identities with active membership in another Tenant and target identities with a pending Primary Owner invitation elsewhere.
-- Reuses and promotes an existing Staff/deactivated membership row where one exists; otherwise creates one row.
-- Deactivates the former Owner before promoting the new Owner, preserving the existing generated unique active-Owner guard.
-- Revokes active permission grants on the former and promoted membership and appends reasoned `permission.revoked` evidence for each grant.
-- Invalidates remember tokens, magic-link/access-token/HMAC/2FA identities for both affected identities.
-- Appends `owner.reassigned` and publishes both membership changes in the same transaction.
-- Verifies exactly one active Primary Owner remains before commit.
-- Revokes both former and new Owner sessions after commit.
-- Issues a fresh Shield access link to the new Owner after commit. Email failure does not roll back the completed transfer; the new Owner can be sent a recovery link again.
+- Rejects Staff promotion. Creates or reuses an eligible INVITED Owner membership. Records the expected active Owner in Audit. Resending replaces the invitation reference.
+- Keeps the current Owner active through failed delivery, invitation expiry and non-acceptance. A new account must set a password.
+- At acceptance checks the signed-in invitee, session-bound invitation, latest transfer event and expected Owner under the same lock. Deactivates the former Owner first and activates the invited membership second. Supersedes competing invitations and publishes the changes in the transaction. Leaves existing subscriptions and Shop state untouched.
+- Revokes prior credentials, grants and sessions for the two affected accounts. Cache revocation is checked after commit.
 
 The former Owner's global Shield user is not disabled. They lose this Tenant membership and all sessions/remembered credentials; the identity may continue to exist for other legitimate account purposes.
 
@@ -102,7 +98,7 @@ No new permission code, table, migration, credential store, impersonation flow, 
 - Existing `POST /api/v1/platform/tenants` — invitation-first Tenant registration.
 - `POST /api/v1/platform/operations/tenants/{tenantPublicId}/owner/invitation` — resend pending invitation; requires current Owner membership public UUID and reason.
 - `POST /api/v1/platform/operations/tenants/{tenantPublicId}/owner/recovery` — recover active Owner access; requires current Owner membership public UUID and reason.
-- `POST /api/v1/platform/operations/tenants/{tenantPublicId}/owner/reassign` — confirmed reassignment; requires current Owner membership public UUID, target email and reason.
+- `POST /api/v1/platform/operations/tenants/{tenantPublicId}/owner/reassign` — invite for reassignment; requires current Owner membership public UUID, target email and reason.
 - `GET /owner/activate` and `POST /owner/activate` — authenticated invitation acceptance/password setup.
 
 The three Platform Owner operations reuse the existing `platformAdmin:platform.tenants` permission and recent-MFA filter. No new permission is introduced.
@@ -112,7 +108,9 @@ The three Platform Owner operations reuse the existing `platformAdmin:platform.t
 New approved Audit actions:
 - `owner.activated`
 - `owner.invitation_issued`
-- `owner.recovery_requested`
+- `owner.credentials_reset`
+- `owner.transfer_invited`
+- `owner.invitation_superseded`
 - `owner.reassigned`
 
 Existing actions reused:
@@ -196,12 +194,12 @@ Execute the WP2 contract scenarios using separate synthetic identities and a dis
 15. Stale Owner membership reference is rejected for resend/recovery.
 16. Active Owner recovery sends a one-time magic link; force-reset accounts can set a new password without current password.
 17. Reassignment to eligible unassigned identity succeeds.
-18. Reassignment to existing active Staff in the same Tenant promotes the existing membership row, creates no duplicate, and revokes its old Staff grants.
+18. Reject Staff promotion. Verify the original Owner retains access until the recipient accepts.
 19. Reassignment rejects Platform Admin, inactive, self, cross-Tenant active membership, pending Owner invitation elsewhere and invalid email.
 20. Stale current Owner UUID and false/non-boolean confirmation are rejected.
 21. Concurrent reassignment attempts serialize and exactly one active Primary Owner remains.
 22. Former and new Owner sessions, remember tokens and prior magic/access tokens are invalidated; former global Shield user remains active.
-23. New Owner receives a fresh access link; SMTP failure is reported and retryable without reversing reassignment.
+23. Failed transfer email leaves the current Owner active. Resending to the same address creates no duplicate membership.
 24. Every committed sensitive mutation has reasoned Audit and correct change publication; failed transactions leave no partial business/Audit/change rows. Verify no token, password, credential verifier or internal numeric ID appears in API/UI/Audit/log output.
 
 Also verify Admin Owner controls are unavailable without `platform.tenants`, protected requests fail for anonymous/non-Platform/missing-permission/expired-MFA actors, and all onboarding/activation/reassignment screens are usable on phone/tablet/desktop.
@@ -223,8 +221,20 @@ This run supersedes the earlier environment limitations for PHP and JavaScript o
 
 ## 10. PR #62 integration update, 13 December 2026
 
-PR #61 and PR #63 were squash merged. This update retains the WP1 acceptance record, source inventory and proposed WP2 contract from main. The earlier contract is a planning snapshot. The current implementation differs on transfer timing and credential recovery. The existing code transfers immediately and emails a link for recovery. The proposed contract calls for acceptance before transfer and a forced reset with session revocation for recovery. Both decisions are pending confirmation.
+PR #61 and PR #63 were squash merged. This update retains the WP1 acceptance record, source inventory and proposed WP2 contract from main. The earlier contract is a planning snapshot. Section 11 records the subsequent decision.
 
 The Admin review step now calls POST /api/v1/platform/tenants/check under platform.onboard. A consistent saved record matching both the Owner email and reserved hostname blocks duplicate creation and returns a public reference. A mismatch or incomplete graph does not disclose a reference. Creation rechecks prerequisites under the existing lock. Email configuration is advisory and does not establish delivery.
 
 The isolated build passed. Only the two affected frontend modules were synchronized. PHP lint passed for 338 files, PHPUnit passed 9 tests with 16 assertions, and the WP2 JavaScript contract passed. The new SQLite test verifies the lookup only. MySQL transaction and concurrency checks, actual email delivery, authenticated browser verification and Owner acceptance remain open. Do not merge for release yet.
+
+## 11. Owner-approved transfer and recovery rules, 13 December 2026
+
+The Owner approved acceptance before transfer and mandatory password reset with prior session revocation. This supersedes the immediate-transfer and link-only behaviours in the original PR. The existing authenticated /owner/activate form handles both onboarding and transfer. The latest 20 pending transfers are visible to authorised administrators. No schema change.
+
+Local checks passed with PHP 8.4, CI4 route registration, the frontend build, the WP2 JS contract and PHPUnit (11 tests, 43 assertions). Tests used in-memory SQLite, simulated advisory lock responses and omitted MySQL row-lock syntax. They exercise invitation creation/resend, stale and repeated acceptance, rollback on missing sync generation, superseding another invitation, credential cleanup, forced reset and rejected cache writes.
+
+Still required before release
+
+- Run the contract checklist on disposable MySQL with concurrent acceptances and injected failures.
+- Verify actual SMTP success and failure, expired links, fresh sign-in after reset, browser sessions and MFA. Compare response timing for existing and unknown accounts on the deployment SAPI. FastCGI can finish the public response before mail handling. Other servers may buffer the response.
+- Verify mobile and desktop flows and record Owner acceptance. Keep WP3 on hold.

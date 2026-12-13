@@ -13,11 +13,11 @@ const context = {
     run: async work => { await work(); },
     phaseOneApi: {
         onboard: async () => ({ data: { invitation_delivery_status: 'FAILED' } }),
-        ownerReassign: async () => ({ data: { sessions_revoked: false, new_owner_access_delivery_status: 'FAILED' } }),
+        ownerReassign: async () => ({ data: { membership_status: "INVITED", new_owner_access_delivery_status: 'FAILED' } }),
         platformTenant: async () => ({ data: {} }),
     },
     tenantDetail: { value: { tenant: { public_id: 'test' }, primary_owner: { membership_status: 'ACTIVE' } } },
-    ownerActionForm: { reason: 'Test transfer', target_email: 'owner@example.invalid' },
+    ownerActionForm: { target_name: "", reason: 'Test transfer', target_email: 'owner@example.invalid' },
     confirmation: { ask: async () => true },
 };
 
@@ -39,6 +39,7 @@ await exercise('onboard', 'async function domainAction');
 assert.equal(context.step.value, 3);
 assert.deepEqual(Object.keys(context.result), ['invitation_delivery_status']);
 await exercise('ownerReassignAction', 'function tenantDetailView');
-assert.match(context.error.value, /Ownership was transferred/);
-assert.match(context.error.value, /Do not repeat/);
-assert.match(context.error.value, /Owner recovery/);
+assert.match(context.error.value, /current Owner still has access/);
+assert.equal(context.ownerActionForm.target_email, 'owner@example.invalid');
+assert.doesNotMatch(admin, /Ownership was transferred|Confirm Owner transfer/);
+assert.match(admin, /Owner must set a new password/);

@@ -29,15 +29,15 @@ final class OwnerActivationController extends BaseController
         $requiresPasswordReset = $identity !== null && (int) ($identity['force_reset'] ?? 0) === 1;
         $magicLinkSession = $this->isMagicLinkSession();
 
-        if ($requiresPasswordReset && ! $magicLinkSession) {
+        if (! $magicLinkSession) {
             auth()->logout();
             return redirect()->to(site_url('login/magic-link'))->with('message', 'Your secure setup session expired. Enter the Owner email to request a fresh invitation link.');
         }
-        if ($magicLinkSession) {
-            session()->setTempdata('magicLogin', true, 1800);
-        }
+        session()->setTempdata('ownerInvitation', $pending['invitation_id'], 300);
 
         return view('auth/owner_activate', [
+            'transfer' => $pending['tenant_status'] === 'ACTIVE',
+            'invitationId' => $pending['invitation_id'],
             'businessName' => $pending['business_name'],
             'ownerEmail' => $pending['owner_email'],
             'requiresPasswordReset' => $requiresPasswordReset,
@@ -65,12 +65,14 @@ final class OwnerActivationController extends BaseController
         $requiresPasswordReset = $identity !== null && (int) ($identity['force_reset'] ?? 0) === 1;
         $magicLinkSession = $this->isMagicLinkSession();
 
+        $submitted = $this->request->getPost('invitation_id');
+        if (! $magicLinkSession || ! is_string($submitted) || $submitted === ''
+            || $submitted !== session()->getTempdata('ownerInvitation') || $submitted !== $pending['invitation_id']) {
+            return redirect()->to(site_url('owner/activate'))->with('error', 'Check your invitation again before accepting.');
+        }
+
         $newPassword = null;
         if ($requiresPasswordReset) {
-            if (! $magicLinkSession) {
-                auth()->logout();
-                return redirect()->to(site_url('login/magic-link'))->with('message', 'Your secure setup session expired. Enter the Owner email to request a fresh invitation link.');
-            }
             $rules = [
                 'password' => ['label' => 'New password', 'rules' => ['required', 'strong_password']],
                 'password_confirm' => ['label' => 'Confirm new password', 'rules' => ['required', 'matches[password]']],
@@ -82,7 +84,8 @@ final class OwnerActivationController extends BaseController
         }
 
         try {
-            $activation = Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword);
+            $activation = Services::onboardingService()->completeOwnerActivation((int) $user->id, $newPassword, $submitted);
+            session()->removeTempdata('ownerInvitation');
             session()->removeTempdata('magicLogin');
             if (! $activation['sessions_revoked']) {
                 auth()->logout();
@@ -104,7 +107,12 @@ final class OwnerActivationController extends BaseController
     private function pendingMembership(int $userId): ?array
     {
         return db_connect()->query(<<<'SQL'
-SELECT t.legal_or_business_name AS business_name,
+SELECT t.legal_or_business_name AS business_name, t.status AS tenant_status,
+       CASE WHEN t.status = 'ONBOARDING' THEN m.public_id ELSE (
+           SELECT a.public_id FROM audit_events a
+           WHERE a.tenant_id = m.tenant_id AND a.resource_public_id = m.public_id
+             AND a.action_code = 'owner.transfer_invited' ORDER BY a.id DESC LIMIT 1
+       ) END AS invitation_id,
        i.secret AS owner_email
 FROM tenant_memberships m
 INNER JOIN tenants t ON t.id = m.tenant_id
@@ -112,7 +120,7 @@ INNER JOIN auth_identities i ON i.user_id = m.user_id AND i.type = 'email_passwo
 WHERE m.user_id = ?
   AND m.role = 'PRIMARY_OWNER'
   AND m.status = 'INVITED'
-  AND t.status = 'ONBOARDING'
+  AND t.status IN ('ONBOARDING', 'ACTIVE')
 LIMIT 1
 SQL, [$userId])->getRowArray();
     }
