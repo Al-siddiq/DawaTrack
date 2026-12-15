@@ -23,6 +23,7 @@ final class AuditAction
         'domain.deactivated',
         'domain.platform_fallback',
         'domain.primary_switched',
+        'domain.primary_removed',
         'domain.requested',
         'domain.tls_failed',
         'domain.tls_ready',

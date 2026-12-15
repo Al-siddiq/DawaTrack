@@ -421,8 +421,10 @@ export const OwnerPanel = {
                 `Setup reference: ${row.verification_reference}`,
               ),
             row.domain_type === "CUSTOM" &&
-              !row.is_active &&
+              row.verification_status !== "VERIFIED" && !row.is_active &&
               h("div", { class: "ui-actions" }, [
+                h("p", row.needs_rotation ? "Get a new setup value and replace the TXT record." :
+                  "Valid for 24 hours until " + row.challenge_expires_at + " UTC. If you lost the value, request a new one."),
                 action(
                   "Get a new setup value",
                   async () => {
@@ -443,7 +445,7 @@ export const OwnerPanel = {
                 action(
                   "Check address ownership",
                   () => m.verifyDomain(row),
-                  blocked(),
+                  blocked() || row.needs_rotation,
                   "btn-primary",
                   { icon: "web-address", loading: m.busy },
                 ),

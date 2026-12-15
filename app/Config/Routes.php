@@ -231,6 +231,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->post('platform/tenants/check', 'Api\OnboardingController::check', ['filter' => 'platformAdmin:platform.onboard']);
     $routes->post('platform/tenants', 'Api\OnboardingController::create', ['as' => 'api.platform.tenants.create', 'filter' => 'platformAdmin:platform.onboard']);
     $routes->get('platform/domains', 'Api\PlatformDomainController::index', ['filter' => 'platformAdmin:platform.domains']);
+    $routes->get('platform/domains/(:segment)/branding', 'Api\PlatformDomainController::branding/$1', ['filter' => 'platformAdmin:platform.domains']);
     $routes->post('platform/domains/(:segment)/tls', 'Api\PlatformDomainController::tls/$1', ['filter' => 'platformAdmin:platform.domains']);
     $routes->post('platform/domains/(:segment)/activate', 'Api\PlatformDomainController::activate/$1', ['filter' => 'platformAdmin:platform.domains']);
     $routes->post('platform/domains/(:segment)/primary', 'Api\PlatformDomainController::primary/$1', ['filter' => 'platformAdmin:platform.domains']);

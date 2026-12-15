@@ -71,7 +71,7 @@ final class BrandingService
         [$w,$h]=[$size[0],$size[1]];$ratio=$w/$h;if($w<$minW||$h<$minH||$w>$maxW||$h>$maxH||$w*$h>16000000||$ratio<$minRatio||$ratio>$maxRatio)throw new DomainException('The image dimensions or aspect ratio are not valid for this asset type.');
         $directory=WRITEPATH."uploads/branding/{$tenantId}/{$shopId}";if(!is_dir($directory)&&!mkdir($directory,0700,true)&&!is_dir($directory))throw new DomainException('Secure asset storage is unavailable.');
         $opaque=bin2hex(random_bytes(24)).'.'.self::MIME_EXTENSIONS[$mime];$temporary=$directory.'/.'.$opaque.'.tmp';$final=$directory.'/'.$opaque;$relative="{$tenantId}/{$shopId}/{$opaque}";
-        $this->normalize($source,$temporary,$mime);$bytes=file_get_contents($temporary);if($bytes===false){@unlink($temporary);throw new DomainException('The normalized image could not be read.');}
+        $this->normalize($source,$temporary,$mime);$bytes=file_get_contents($temporary);if($bytes===false||strlen($bytes)>$max){@unlink($temporary);throw new DomainException('The normalized image is unavailable or exceeds the byte limit.');}
         $publicId=Uuid::v4();$now=gmdate('Y-m-d H:i:s.u');$old=[];
         try{$this->db->transException(true)->transStart();$old=$this->db->table('shop_brand_assets')->select('id')->where(['tenant_id'=>$tenantId,'shop_id'=>$shopId,'asset_type'=>$type,'is_active'=>1])->get()->getResultArray();$this->db->table('shop_brand_assets')->where(['tenant_id'=>$tenantId,'shop_id'=>$shopId,'asset_type'=>$type,'is_active'=>1])->update(['is_active'=>0,'deactivated_at'=>$now]);$this->db->table('shop_brand_assets')->insert(['public_id'=>$publicId,'tenant_id'=>$tenantId,'shop_id'=>$shopId,'asset_type'=>$type,'storage_key'=>$relative,'mime_type'=>$mime,'width_px'=>$w,'height_px'=>$h,'file_size_bytes'=>strlen($bytes),'content_sha256'=>hash('sha256',$bytes,true),'is_active'=>1,'uploaded_by_user_id'=>$actorUserId,'activated_at'=>$now,'created_at'=>$now]);$this->audit->append(new AuditAppendCommand(
             actor: AuditActor::tenantUser($actorUserId, $membershipId, $tenantId, $shopId),
@@ -89,7 +89,7 @@ final class BrandingService
         ));
         (new ChangeSequenceService($this->db, service('requestContext')))->publish([new ChangeCommand($tenantId, $shopId, 'shop_brand_asset', $publicId)]);
         if(!rename($temporary,$final))throw new DomainException('The asset could not be finalized.');
-        $this->db->transComplete();}
+        if(!$this->db->transComplete())throw new DomainException('The asset could not be saved.');}
         catch(Throwable $e){$this->db->transRollback();@unlink($temporary);@unlink($final);throw $e;}
         return ['public_id'=>$publicId,'asset_type'=>$type,'width_px'=>$w,'height_px'=>$h];
     }
