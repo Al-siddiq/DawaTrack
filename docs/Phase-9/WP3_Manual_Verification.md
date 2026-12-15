@@ -1,6 +1,6 @@
 # Phase 9 WP3 — Manual verification guide
 
-**Status** Planned. No case has been executed against a WP3 implementation. See the [implementation contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) for the proposed rules. Adjust cases 03–05 to the Owner's recorded decisions before testing.
+**Status** Owner verification pending. See the [engineering report](WP3_Implementation_Report.md) for automated coverage. See the [implementation contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) for the proposed rules. All three decisions were approved.
 
 ## Preparation
 

@@ -317,8 +317,12 @@ final class ShopController extends BaseController
         return $this->execute(function () {
             $context = $this->context();
             $context->requireOwner();
-            $gate = (new AccessGate(db_connect()))->evaluate($context->tenantId, $context->shopId);
-            $subscription = (new SubscriptionQuery(db_connect()))->forTenant($context->tenantId);
+            $now = \App\Support\UtcTimestamp::now();
+            $gate = (new AccessGate(db_connect()))->evaluate($context->tenantId, $context->shopId, $now);
+            $query = new SubscriptionQuery(db_connect());
+            $subscription = $query->forTenant($context->tenantId, $now);
+            $reduction = $query->scheduledReduction($context->tenantId, $now, (int) ($subscription['current_entitlement']['max_active_staff_snapshot'] ?? 0));
+            $limit = (int) ($reduction['staff_limit'] ?? $subscription['current_entitlement']['max_active_staff_snapshot'] ?? 0);
             $count = db_connect()->table('tenant_memberships')->where([
                 'tenant_id' => $context->tenantId,
                 'role' => 'STAFF',
@@ -329,7 +333,8 @@ final class ShopController extends BaseController
                 ...$subscription,
                 'active_staff' => $count,
                 'staff_limit' => $subscription['current_entitlement']['max_active_staff_snapshot'] ?? null,
-                'remaining_staff_capacity' => isset($subscription['current_entitlement']) && $subscription['current_entitlement'] !== null ? max(0, (int)$subscription['current_entitlement']['max_active_staff_snapshot']-$count) : 0,
+                'scheduled_reduction' => $reduction,
+                'remaining_staff_capacity' => max(0, $limit - $count),
                 'access' => ['mode' => $gate->mode, 'message' => $gate->message],
             ]);
         });

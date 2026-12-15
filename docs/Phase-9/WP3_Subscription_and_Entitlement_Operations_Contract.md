@@ -1,6 +1,6 @@
 # Phase 9 WP3 — Subscription and Entitlement Operations
 
-**Status** Proposed for Owner review. WP1 and WP2 are accepted. The baseline is [main at a9c8d61](https://github.com/Al-siddiq/DawaTrack/commit/a9c8d61b800800a739872efcd39d992b37dc3da2) after #62.
+**Status** Owner approved all three decisions. Implementation in PR #64 awaits local verification. WP1 and WP2 are accepted. The baseline is [main at a9c8d61](https://github.com/Al-siddiq/DawaTrack/commit/a9c8d61b800800a739872efcd39d992b37dc3da2) after #62.
 
 This contract covers P9-09 and P9-10 in the [traceability matrix](Phase_9_Requirement_Traceability_Matrix.md), the [Phase 9 delivery sequence](Phase_9_Strategic_Implementation_Plan.md), Technical Blueprint §§12.4–12.9 and Database Design §13. [Manual verification](WP3_Manual_Verification.md) records the evidence required for acceptance.
 
@@ -14,13 +14,13 @@ This contract covers P9-09 and P9-10 in the [traceability matrix](Phase_9_Requir
 | 4 | RecordSubscriptionExpiries and SubscriptionService::recordExpiries | Per-period lock and duplicate check exist. Each run reads every expired row, including previously processed history. Select outstanding candidates in bounded batches and recheck under lock. | 12–13 |
 | 5 | PlatformDashboardQuery, PlatformTenantDirectoryQuery, ShopController and WP2 onboarding | Align counts, Shop access and Staff capacity with the same period interpretation. Preserve existing Shop permission checks, Trial creation and public API compatibility. | 01–05, 14–15 |
 
-## Decisions for Owner review
+## Approved decisions
 
-The following are proposals. Until approved, the current runtime rules remain in effect.
+The Owner approved the following rules for implementation on 15 December 2026.
 
-1. **Immediate paid upgrades.** The blueprint permits them but the current overlap query rejects them. Permit only an explicit upgrade of the current paid plan with a higher Staff allowance. Use server time under lock. The new period must cover at least the remaining paid time. Reject a collision with any later booking. Preserve the old row and original end, use the existing supersedes link and UPGRADED event to derive its earlier effective end. Never resume the old period. An alternative is to retain scheduled upgrades only.
+1. **Immediate paid upgrades.** Permit only an explicit upgrade of the current paid plan with a higher Staff allowance. Use server time under lock. The new period must cover at least the remaining paid time. Reject a collision with any later booking. Preserve the old row and original end, use the existing supersedes link and UPGRADED event to derive its earlier effective end. Never resume the old period.
 2. **Late renewal.** The existing exact-boundary check would backdate a lapsed renewal. Start a lapsed paid renewal at the new effective date. Preserve the gap as read-only where lifecycle permits. Continuous renewal still starts at the exact prior end.
-3. **Scheduled Staff reduction.** Current code tests only DOWNGRADE at booking and only the current plan when adding Staff. Check every transition to a lower cap, including Trial to Starter. While a lower limit is scheduled, refuse additions or reactivations that would breach it. Explain the date and allowance to the Owner. Never remove Staff automatically. If early restrictions are unacceptable, defer the lower-plan decision to the switch date.
+3. **Scheduled Staff reduction.** Current code tests only DOWNGRADE at booking and only the current plan when adding Staff. Check every transition to a lower cap, including Trial to Starter. While a lower limit is scheduled, refuse additions or reactivations that would breach it. Explain the date and allowance to the Owner. Never remove Staff automatically.
 
 ## Period and access rules
 
@@ -45,7 +45,7 @@ Keep the existing Plans workspace, components, wording guide and Tenant context.
 Under `/api/v1/platform/operations/tenants/{tenantPublicId}/subscriptions` register explicit routes before generic lifecycle routes.
 
 - **GET** returns an as-of instant, Tenant and Shop status, current access and explanation, Staff usage, active plan choices, current and next period, and paginated history or events. Default 20, maximum 50. Use stable time and ID ordering with public cursors. Link events to periods by public UUID. Show original and effective dates, price and allowance snapshots, event type, reason, recorded time and bounded reference. Load details for the selected Tenant only.
-- **POST /preview** accepts operation, plan_code, starts_at, ends_at, reason and optional external_reference. Use explicit immediate mode only if decision 1 is approved. For inherited starts resolve the boundary on the server. Require a trimmed reason under SensitiveReason and at most 500 characters. Limit the reference to 120 characters. Reject unsupported fields and malformed values. Return the proposed period, Staff impact, price, access now and at the boundary assuming unchanged lifecycle, and the expected predecessor and plan snapshot. No writes.
+- **POST /preview** accepts operation, plan_code, starts_at, ends_at, reason and optional external_reference. Use explicit immediate mode for a current paid upgrade. For inherited starts resolve the boundary on the server. Require a trimmed reason under SensitiveReason and at most 500 characters. Limit the reference to 120 characters. Reject unsupported fields and malformed values. Return the proposed period, Staff impact, price, access now and at the boundary assuming unchanged lifecycle, and the expected predecessor and plan snapshot. No writes.
 - **POST** retains the current create route. Submit the reviewed values with explicit confirmation and expected state. Reread and revalidate under lock. Reject stale previews, changed plans, changed predecessor, changed lifecycle or incompatible Staff counts. Return a bounded receipt with new public period ID and effective dates. Refresh the timeline separately. A failed refresh must not be presented as a failed write.
 
 On missing authentication or permission use the existing 401/403 responses. Return 404 for missing Tenant, 422 for malformed input, 409 for stale or conflicting state including overlap, and a safe 500 for failed persistence. Preserve established error codes including SUBSCRIPTION_OVERLAP and CLOSED. Keep errors near the relevant form. Never echo raw exceptions. On a lost reply, refresh and compare the submitted operation, target, plan, dates and reference before offering another action. Avoid automatic replay. Bind inherited start to the reviewed predecessor so a retry cannot append another period.

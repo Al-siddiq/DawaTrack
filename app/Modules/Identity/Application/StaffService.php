@@ -17,6 +17,7 @@ use App\Security\UserSessionRevocationService;
 use App\Support\UtcTimestamp;
 use App\Support\SensitiveReason;
 use App\Support\Uuid;
+use App\Modules\Subscription\Application\SubscriptionQuery;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Shield\Entities\User;
 use Throwable;
@@ -280,20 +281,20 @@ final class StaffService
     private function assertCapacity(int $tenantId): void
     {
         $now = UtcTimestamp::now();
-        $subscription = $this->database->table('subscriptions')
-            ->where('tenant_id', $tenantId)
-            ->where('starts_at <=', $now)
-            ->where('ends_at >', $now)
-            ->orderBy('starts_at', 'DESC')
-            ->get(1)
-            ->getRowArray();
+        $query = new SubscriptionQuery($this->database);
+        $subscription = $query->current($tenantId, $now);
         if ($subscription === null) {
             throw new ApiException('READ_ONLY', 'An active entitlement is required to activate Staff.', 403);
         }
         $active = $this->database->table('tenant_memberships')
             ->where(['tenant_id' => $tenantId, 'role' => 'STAFF', 'status' => 'ACTIVE'])
             ->countAllResults();
-        if ($active >= (int) $subscription['max_active_staff_snapshot']) {
+        $reduction = $query->scheduledReduction($tenantId, $now, (int) $subscription['max_active_staff_snapshot']);
+        $limit = (int) ($reduction['staff_limit'] ?? $subscription['max_active_staff_snapshot']);
+        if ($active >= $limit && $limit < (int) $subscription['max_active_staff_snapshot']) {
+            throw new ApiException('STAFF_CAP_REACHED', "The plan starting on {$reduction['starts_at']} UTC allows only {$limit} active staff. No one was removed.", 409);
+        }
+        if ($active >= $limit) {
             throw new ApiException('STAFF_CAP_REACHED', 'The current plan Staff allowance has been reached.', 409);
         }
     }

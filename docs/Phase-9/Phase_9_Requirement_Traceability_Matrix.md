@@ -105,3 +105,7 @@ Detailed documents:
 - [WP2 detailed implementation contract](WP2_Tenant_Onboarding_and_Primary_Owner_Lifecycle_Contract.md)
 
 WP2 satisfies the acceptance dependency for WP3. See the [Owner acceptance record](../acceptance/2026-12-15-phase-09-wp2-owner-acceptance.md).
+
+## WP3 implementation status — 15 December 2026
+
+The Owner approved immediate paid upgrades, gap-preserving late renewal and enforcement of scheduled Staff reductions. PR #64 implements P9-09 and P9-10. The [contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) maps the original gaps to the [manual cases](WP3_Manual_Verification.md). See the [engineering report](WP3_Implementation_Report.md) for executed checks and remaining verification. WP3 acceptance is pending.

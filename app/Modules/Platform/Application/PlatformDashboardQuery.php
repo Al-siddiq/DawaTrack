@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Platform\Application;
 
 use App\Support\UtcTimestamp;
+use App\Modules\Subscription\Application\SubscriptionQuery;
 use CodeIgniter\Database\BaseConnection;
 
 final class PlatformDashboardQuery
@@ -16,6 +17,7 @@ final class PlatformDashboardQuery
     /** @return array<string, mixed> */
     public function summary(): array
     {
+        $periods = SubscriptionQuery::PERIODS;
         $asOf = UtcTimestamp::now();
         $tenantCounts = array_fill_keys(['ONBOARDING', 'ACTIVE', 'SUSPENDED', 'CLOSED'], 0);
         foreach ($this->db->query('SELECT status, COUNT(*) AS total FROM tenants GROUP BY status')->getResultArray() as $row) {
@@ -31,7 +33,7 @@ final class PlatformDashboardQuery
             }
         }
 
-        $entitlements = $this->db->query(<<<'SQL'
+        $entitlements = $this->db->query(<<<SQL
 SELECT
     SUM(CASE WHEN current_count = 1 AND current_trial = 1 THEN 1 ELSE 0 END) AS trial_current,
     SUM(CASE WHEN current_count = 1 AND current_paid = 1 THEN 1 ELSE 0 END) AS paid_current,
@@ -48,7 +50,7 @@ FROM (
         MAX(CASE WHEN s.ends_at <= clock.as_of THEN s.ends_at ELSE NULL END) AS latest_ended
     FROM tenants t
     CROSS JOIN (SELECT ? AS as_of) clock
-    LEFT JOIN subscriptions s ON s.tenant_id = t.id
+    LEFT JOIN {$periods} s ON s.tenant_id = t.id
     GROUP BY t.id
 ) entitlement_state
 SQL, [$asOf])->getRowArray() ?? [];
@@ -96,13 +98,13 @@ SQL, [$asOf])->getRowArray() ?? [];
             ];
         }
 
-        $upcoming = $this->db->query(<<<'SQL'
+        $upcoming = $this->db->query(<<<SQL
 SELECT t.public_id AS tenant_public_id,
        t.legal_or_business_name AS business_name,
        s.name AS shop_name,
        sub.plan_code_snapshot AS plan_code,
        sub.ends_at
-FROM subscriptions sub
+FROM {$periods} sub
 INNER JOIN tenants t ON t.id = sub.tenant_id
 LEFT JOIN shops s ON s.tenant_id = t.id
 CROSS JOIN (SELECT ? AS as_of) clock

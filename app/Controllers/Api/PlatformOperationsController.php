@@ -93,6 +93,23 @@ final class PlatformOperationsController extends BaseController
         });
     }
 
+    public function subscriptionState(string $tenant)
+    {
+        return $this->run(fn () => $this->ok((new SubscriptionService(db_connect(), Services::auditService()))->state(
+            $tenant,
+            $this->request->getGet(),
+        )));
+    }
+
+    public function previewSubscription(string $tenant)
+    {
+        return $this->run(fn () => $this->ok((new SubscriptionService(db_connect(), Services::auditService()))->preview(
+            $tenant,
+            (int) auth()->id(),
+            $this->request->getJSON(true) ?? [],
+        )));
+    }
+
     public function subscription(string $tenant)
     {
         return $this->run(fn () => $this->ok((new SubscriptionService(db_connect(), Services::auditService()))->create(

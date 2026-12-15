@@ -26,8 +26,10 @@ final class RecordSubscriptionExpiries extends BaseCommand
     public function run(array $params): void
     {
         $correlationId = Services::requestContext()->initialize(null);
-        $actor = (int) ($params[0] ?? 0);
-        $isPlatformAdmin = $actor > 0 && db_connect()->table('auth_groups_users')->where([
+        $actor = (int) filter_var($params[0] ?? 0, FILTER_VALIDATE_INT);
+        $isPlatformAdmin = $actor > 0 && db_connect()->table('auth_groups_users')->join('users', 'users.id = auth_groups_users.user_id')->where([
+            'users.active' => 1,
+            'users.deleted_at' => null,
             'user_id' => $actor,
             'group' => 'platform_admin',
         ])->countAllResults() === 1;
