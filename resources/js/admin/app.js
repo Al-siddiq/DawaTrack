@@ -63,7 +63,8 @@ export const AdminApp = {
       directoryFilters = reactive({ tenant_status: "", shop_status: "", entitlement_status: "" }),
       tenantDetail = ref(null),
       tenantDetailLoading = ref(false),
-      operationForms = reactive({});
+      operationForms = reactive({}),
+      ownerActionForm = reactive({ target_name: "", target_email: "", reason: "" });
     const form = reactive({
       business_name: "",
       shop_name: "",
@@ -76,8 +77,7 @@ export const AdminApp = {
       platform_subdomain: "",
       owner_name: "",
       owner_email: "",
-      owner_password: "",
-      reason: "New shop account",
+      reason: "New Tenant onboarding",
     });
     const fields = [
       ["business_name", "Business name", "text", true],
@@ -89,10 +89,9 @@ export const AdminApp = {
       ["city_town", "City or town", "text", true],
       ["state_region", "State or region", "text", true],
       ["platform_subdomain", "DawaTrack address prefix", "text", true],
-      ["owner_name", "Shop owner name", "text", true],
-      ["owner_email", "Shop owner email", "email", true],
-      ["owner_password", "Temporary owner password", "password", true],
-      ["reason", "Why are you adding this shop?", "text", true],
+      ["owner_name", "Primary Owner name", "text", true],
+      ["owner_email", "Primary Owner email", "email", true],
+      ["reason", "Why are you registering this Tenant?", "text", true],
     ];
     const blocked = computed(
       () => busy.value || pageLoading.value || directoryLoading.value || operationsLoading.value || tenantDetailLoading.value || !online.value,
@@ -204,6 +203,8 @@ export const AdminApp = {
     async function openTenantDetail(tenant) {
       tenantDetailLoading.value = true;
       tenantDetail.value = null;
+      ownerActionForm.reason = "";
+      ownerActionForm.target_email = "";
       clearErrors();
       try {
         tenantDetail.value = (await phaseOneApi.platformTenant(tenant.public_id)).data;
@@ -254,17 +255,34 @@ export const AdminApp = {
         reason: "",
       }));
     }
-    async function onboard() {
+    const review = ref(null);
+    async function reviewOnboarding() {
       if (!can("platform.onboard")) return;
+      review.value = null;
+      const details = { ...form };
       await run(async () => {
-        try {
-          Object.assign(result, (await phaseOneApi.onboard(form)).data);
-          step.value = 3;
-        } finally {
-          form.owner_password = "";
+        const response = await phaseOneApi.checkOnboarding(details);
+        if (Object.keys(details).some((key) => form[key] !== details[key])) {
+          error.value = "The details changed. Please check them again.";
+          return;
         }
-      }, "Shop account created.");
-      if (error.value) step.value = 1;
+        review.value = response.data;
+        step.value = 2;
+      });
+    }
+    async function onboard() {
+      if (!can("platform.onboard") || !review.value?.ready) return;
+      await run(async () => {
+        const response = await phaseOneApi.onboard(form);
+        Object.keys(result).forEach((key) => delete result[key]);
+        Object.assign(result, response.data);
+        step.value = 3;
+      }, "Tenant onboarding created. Owner invitation delivery is shown below.");
+      if (error.value) {
+        review.value = null;
+        step.value = 1;
+        error.value += " Review the same details again to check whether the business was saved.";
+      }
     }
     async function domainAction(domain, command, ready) {
       if (!can("platform.domains") || blocked.value) return;
@@ -682,6 +700,89 @@ export const AdminApp = {
         ]),
       ]);
     }
+    async function ownerInvitationAction() {
+      const data = tenantDetail.value;
+      if (!data || data.primary_owner.membership_status !== "INVITED") return;
+      const reason = ownerActionForm.reason.trim();
+      if (!reason) { error.value = "Enter why the Owner invitation is being resent."; return; }
+      if (!(await confirmation.ask({
+        title: "Resend the Primary Owner invitation?",
+        message: "A fresh one-time sign-in link will be emailed. Any previous unused invitation link will stop working.",
+        confirm: "Resend invitation",
+      }))) return;
+      let delivery = "FAILED";
+      await run(async () => {
+        const response = await phaseOneApi.ownerInvitation(data.tenant.public_id, {
+          current_owner_membership_public_id: data.primary_owner.membership_public_id,
+          reason,
+        });
+        delivery = response.data.delivery_status;
+        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        ownerActionForm.reason = "";
+      }, "Owner invitation request processed.");
+      if (!error.value && delivery === "FAILED") notice.value = "The invitation link was prepared, but the email was not delivered. You can safely retry.";
+    }
+    async function ownerRecoveryAction() {
+      const data = tenantDetail.value;
+      if (!data || data.primary_owner.membership_status !== "ACTIVE") return;
+      const reason = ownerActionForm.reason.trim();
+      if (!reason) { error.value = "Enter why Owner access recovery is required."; return; }
+      if (!(await confirmation.ask({
+        title: "Send Owner access recovery?",
+        message: "This ends earlier sessions and cancels old links. The Owner must set a new password. We will email a fresh link.",
+        confirm: "Require password reset",
+      }))) return;
+      let delivery = "FAILED";
+      await run(async () => {
+        const response = await phaseOneApi.ownerRecovery(data.tenant.public_id, {
+          current_owner_membership_public_id: data.primary_owner.membership_public_id,
+          reason,
+        });
+        delivery = response.data.delivery_status;
+        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        ownerActionForm.reason = "";
+      }, "Owner access recovery request processed.");
+      if (!error.value && delivery === "FAILED") notice.value = "A password reset is required. The email was not delivered. Retry recovery when email is available.";
+    }
+    async function ownerReassignAction() {
+      const data = tenantDetail.value;
+      const owner = data?.primary_owner;
+      if (!data || owner?.membership_status !== "ACTIVE") return;
+      const reason = ownerActionForm.reason.trim();
+      const targetEmail = ownerActionForm.target_email.trim();
+      if (!targetEmail || !reason) { error.value = "Enter the new Owner email and the reason for the transfer."; return; }
+      if (!(await confirmation.ask({
+        title: "Invite a new Primary Owner?",
+        message: "Current Owner: " + (owner.owner_name || owner.owner_email) + ". New Owner: " + targetEmail + ". The current Owner keeps access until the new Owner accepts. Acceptance ends the former Owner’s access.",
+        confirm: "Send invitation",
+        danger: true,
+      }))) return;
+      let invited = false;
+      let delivery = "FAILED";
+      await run(async () => {
+        const response = await phaseOneApi.ownerReassign(data.tenant.public_id, {
+          current_owner_membership_public_id: owner.membership_public_id,
+          target_email: targetEmail,
+          target_name: ownerActionForm.target_name.trim(),
+          reason,
+          confirmed: true,
+        });
+        invited = response.data.membership_status === "INVITED";
+        delivery = response.data.new_owner_access_delivery_status;
+        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        if (delivery === "SENT") {
+          ownerActionForm.target_email = "";
+          ownerActionForm.target_name = "";
+          ownerActionForm.reason = "";
+        }
+      }, "Invitation sent. The current Owner stays in control until the new Owner accepts.");
+      if (invited && (delivery !== "SENT" || error.value)) {
+        notice.value = "";
+        error.value = delivery !== "SENT"
+          ? "Invitation saved, but email delivery failed. The current Owner still has access. Send the invitation again to the same email."
+          : "Invitation sent. Refresh the details to see the current Owner.";
+      }
+    }
     function tenantDetailView() {
       if (tenantDetailLoading.value) return h(UiLoading, { label: "Loading Tenant details…" });
       const data = tenantDetail.value;
@@ -700,6 +801,40 @@ export const AdminApp = {
           ["Status reason", tenant.status_reason || "None recorded"],
           ["Primary Owner membership", managementLabel(data.primary_owner.membership_status)],
           ["Active Staff", data.active_staff_count],
+        ]),
+        h("h3", "Primary Owner"),
+        facts([
+          ["Owner name", data.primary_owner.owner_name || "Not recorded"],
+          ["Owner email", data.primary_owner.owner_email || "Not available"],
+          ["Membership status", managementLabel(data.primary_owner.membership_status)],
+          ["Membership reference", data.primary_owner.membership_public_id || "Not available"],
+          ["Invited", data.primary_owner.invited_at || "Not invited"],
+          ["Activated", data.primary_owner.activated_at || "Not activated"],
+        ]),
+        can("platform.tenants") && tenant.status === "ONBOARDING" && data.primary_owner.membership_status === "INVITED" && h("section", { class: "commercial-card" }, [
+          h("p", "The Tenant and Shop are pending. The Owner must accept the invitation before access is activated."),
+          field("owner-action-reason", "Reason for resending invitation", ownerActionForm.reason, value => { ownerActionForm.reason = value; }, { required: true, disabled: blocked.value }),
+          action("Resend Owner invitation", ownerInvitationAction, blocked.value, "btn-primary"),
+        ]),
+        can("platform.tenants") && tenant.status === "ACTIVE" && data.primary_owner.membership_status === "ACTIVE" && h("section", { class: "commercial-card" }, [
+          h("h4", "Owner access recovery"),
+          field("owner-action-reason", "Reason for access recovery or transfer", ownerActionForm.reason, value => { ownerActionForm.reason = value; }, { required: true, disabled: blocked.value }),
+          action("Reset Owner access", ownerRecoveryAction, blocked.value, "btn-outline-primary"),
+          h("hr"),
+          h("h4", "Reassign Primary Owner"),
+          data.pending_owner_invitations?.length > 0 && h("div", [
+            h("h5", "Pending invitations (latest 20)"),
+            ...data.pending_owner_invitations.map(invite => facts([
+              ["Invited email", invite.email],
+              ["Invited", invite.invited_at],
+              ["Owner check", invite.expected_owner === data.primary_owner.membership_public_id
+                ? "Waiting for acceptance" : "Owner changed. Send a new invitation."],
+            ])),
+          ]),
+          field("owner-target-name", "New Owner’s name (needed for a new account)", ownerActionForm.target_name, value => { ownerActionForm.target_name = value; }, { disabled: blocked.value }),
+          field("owner-target-email", "New Owner’s email", ownerActionForm.target_email, value => { ownerActionForm.target_email = value; }, { type: "email", required: true, disabled: blocked.value }),
+          note("The new Owner cannot have active access to a business or be a Staff member here. To resend an invitation, use the same email."),
+          action("Review and invite Owner", ownerReassignAction, blocked.value, "btn-outline-danger"),
         ]),
         h("h3", "Shop details"),
         shop ? facts([
@@ -770,7 +905,7 @@ export const AdminApp = {
     }
     function onboarding() {
       return [
-        h("h2", "Add a shop"),
+        h("h2", "Register a Tenant"),
         h(
           "ol",
           { class: "step-indicator", "aria-label": "Add shop progress" },
@@ -793,8 +928,7 @@ export const AdminApp = {
               onSubmit: (event) => {
                 event.preventDefault();
                 if (!blocked.value) {
-                  clearErrors();
-                  step.value = 2;
+                  reviewOnboarding();
                 }
               },
             },
@@ -803,32 +937,29 @@ export const AdminApp = {
                 formField(form, key, label, {
                   type,
                   required: !!required,
-                  minlength: type === "password" ? 12 : undefined,
-                  autocomplete:
-                    type === "password" ? "new-password" : undefined,
-                  help:
-                    key === "platform_subdomain"
-                      ? "Enter the address prefix only, for example myshop."
-                      : key === "owner_password"
-                        ? "At least 12 characters. The owner must change this password on first sign-in."
-                        : "",
+                  help: key === "platform_subdomain"
+                    ? "Enter the address prefix only, for example myshop."
+                    : key === "owner_email"
+                      ? "We will email the Primary Owner a secure invitation link. They will set their own password."
+                      : "",
                 }),
               )
-              .concat(submit("Review shop details", blocked.value)),
+              .concat(submit("Review Tenant details", blocked.value)),
           ),
         step.value === 2 &&
           h("section", { class: "commercial-card" }, [
-            h("h3", "Check shop and owner details"),
+            h("h3", "Review Tenant and Primary Owner details"),
+            review.value?.ready
+              ? note("Ready to create " + review.value.hostname + ". " +
+                  (review.value.owner_identity_reused ? "The Owner already has an account." : "A new Owner account will be created.") +
+                  " Email delivery has not been tested.")
+              : note("This business was already saved. Reference " + review.value?.tenant_public_id +
+                  ". Check Tenant details before sending another invitation.", "warning"),
             facts(
-              fields.map(([key, label, type]) => [
-                label,
-                type === "password"
-                  ? "Set (hidden)"
-                  : form[key] || "Not provided",
-              ]),
+              fields.map(([key, label]) => [label, form[key] || "Not provided"]),
             ),
             note(
-              "The password is not shown here and is cleared after submission. Creating this account also creates its first shop and owner.",
+              "The Tenant and Shop remain pending until the Primary Owner accepts the secure email invitation. The Owner creates their own password; no temporary password is shared.",
             ),
             h("div", { class: "ui-actions" }, [
               action(
@@ -839,13 +970,13 @@ export const AdminApp = {
                 busy.value,
               ),
               action(
-                "Create shop account",
+                "Create Tenant and send invitation",
                 onboard,
-                blocked.value,
+                blocked.value || !review.value?.ready,
                 "btn-primary",
                 {
                   loading: busy.value,
-                  busyLabel: "Creating shop account…",
+                  busyLabel: "Creating Tenant…",
                   icon: "add",
                 },
               ),
@@ -853,21 +984,32 @@ export const AdminApp = {
           ]),
         step.value === 3 &&
           h("section", { class: "commercial-card" }, [
-            h("h3", "Shop account created"),
+            h("h3", "Tenant onboarding created"),
             facts([
               ["Business reference", result.tenant_public_id],
               ["Shop reference", result.shop_public_id],
               ["Owner email", result.owner_email],
+              ["Owner account", result.owner_identity_reused ? "Existing account reused" : "New account created"],
+              ["Tenant status", managementLabel(result.tenant_status)],
+              ["Shop status", managementLabel(result.shop_status)],
+              ["Owner membership", managementLabel(result.owner_membership_status)],
+              ["Invitation email", managementLabel(result.invitation_delivery_status)],
+              ["Invitation link expires", result.invitation_expires_at || "Not available"],
               ["DawaTrack web address", result.hostname],
             ]),
             note(
-              "Keep these details for your records. The temporary password is not shown again.",
+              result.invitation_delivery_status === "SENT"
+                ? "The secure Owner invitation email was sent. The Tenant and Shop will activate after the Owner accepts it."
+                : result.sessions_revoked === false
+                  ? "The business is saved. No email was sent. Ask support to check earlier sessions before resending the invitation."
+                  : "The Tenant is safely saved as pending, but the invitation email was not delivered. Open Tenant details and resend the invitation.",
+              result.invitation_delivery_status === "SENT" ? "success" : "warning",
             ),
           ]),
       ].filter(Boolean);
     }
     watch(page, (id, previous) => {
-      if (previous === "onboard") form.owner_password = "";
+
       loadPage(id);
     });
     onMounted(() => {
@@ -876,7 +1018,7 @@ export const AdminApp = {
       window.addEventListener("offline", connection);
     });
     onUnmounted(() => {
-      form.owner_password = "";
+
       window.removeEventListener("online", connection);
       window.removeEventListener("offline", connection);
     });

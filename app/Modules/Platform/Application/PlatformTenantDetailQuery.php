@@ -15,7 +15,7 @@ final class PlatformTenantDetailQuery
     }
 
     /** @return array<string, mixed> */
-    public function find(string $publicId): array
+    public function find(string $publicId, bool $showInvitations = false): array
     {
         if (! preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/i', $publicId)) {
             throw new ApiException('RESOURCE_NOT_FOUND', 'Tenant not found.', 404);
@@ -57,10 +57,38 @@ SQL, [$publicId])->getRowArray();
         $asOf = UtcTimestamp::now();
         $tenantId = (int) $tenant['tenant_internal_id'];
         $shopId = $tenant['shop_internal_id'] === null ? null : (int) $tenant['shop_internal_id'];
-        $owner = $this->db->table('tenant_memberships')
-            ->select('status')
-            ->where(['tenant_id' => $tenantId, 'role' => 'PRIMARY_OWNER', 'status' => 'ACTIVE'])
-            ->get()->getRowArray();
+        $owner = $this->db->query(<<<'SQL'
+SELECT m.public_id AS membership_public_id,
+       m.status AS membership_status,
+       m.created_at AS invited_at,
+       m.activated_at,
+       u.username AS owner_name,
+       i.secret AS owner_email
+FROM tenant_memberships m
+INNER JOIN users u ON u.id = m.user_id
+LEFT JOIN auth_identities i ON i.user_id = u.id AND i.type = 'email_password'
+WHERE m.tenant_id = ?
+  AND m.role = 'PRIMARY_OWNER'
+  AND m.status IN ('ACTIVE', 'INVITED')
+ORDER BY CASE WHEN m.status = 'ACTIVE' THEN 0 ELSE 1 END, m.created_at DESC
+LIMIT 1
+SQL, [$tenantId])->getRowArray();
+        $invitations = [];
+        if ($showInvitations && $tenant['tenant_status'] === 'ACTIVE') {
+            $invitations = $this->db->query(<<<'SQL'
+SELECT i.secret AS email, a.created_at AS invited_at,
+       JSON_UNQUOTE(JSON_EXTRACT(a.change_metadata, '$.expected_owner_public_id')) AS expected_owner
+FROM tenant_memberships m
+JOIN auth_identities i ON i.user_id = m.user_id AND i.type = 'email_password'
+JOIN audit_events a ON a.id = (
+    SELECT MAX(e.id) FROM audit_events e
+    WHERE e.tenant_id = m.tenant_id AND e.resource_type = 'tenant_membership'
+      AND e.resource_public_id = m.public_id AND e.action_code = 'owner.transfer_invited'
+)
+WHERE m.tenant_id = ? AND m.role = 'PRIMARY_OWNER' AND m.status = 'INVITED'
+ORDER BY a.id DESC LIMIT 20
+SQL, [$tenantId])->getResultArray();
+        }
         $staffCount = (int) $this->db->table('tenant_memberships')
             ->where(['tenant_id' => $tenantId, 'role' => 'STAFF', 'status' => 'ACTIVE'])
             ->countAllResults();
@@ -187,7 +215,15 @@ SQL, [$tenantId, $asOf])->getResultArray();
                 'timezone_name' => $tenant['timezone_name'],
                 'currency_code' => $tenant['currency_code'],
             ],
-            'primary_owner' => ['membership_status' => $owner['status'] ?? 'NOT_FOUND'],
+            'pending_owner_invitations' => $invitations,
+            'primary_owner' => [
+                'membership_public_id' => $owner['membership_public_id'] ?? null,
+                'membership_status' => $owner['membership_status'] ?? 'NOT_FOUND',
+                'owner_name' => $owner['owner_name'] ?? null,
+                'owner_email' => $owner['owner_email'] ?? null,
+                'invited_at' => $owner['invited_at'] ?? null,
+                'activated_at' => $owner['activated_at'] ?? null,
+            ],
             'active_staff_count' => $staffCount,
             'entitlements' => [
                 'current' => $current,

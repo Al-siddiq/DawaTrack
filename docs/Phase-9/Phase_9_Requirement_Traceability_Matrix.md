@@ -1,7 +1,7 @@
 # Phase 9 — Requirement Traceability Matrix
 
-**Status:** Phase 9 plan approved; WP1 Owner-accepted; WP2 contract prepared for review.  
-**Scope:** WP2 implementation has not started; contract approval is the next gate.  
+**Status:** WP1 and WP2 accepted. The Owner approved WP2 closure on 15 December 2026.
+[Owner acceptance record](../acceptance/2026-12-15-phase-09-wp2-owner-acceptance.md)
 **Baseline:** main at Phase 8 closure commit 2972f80bbc0d94c6a9e7c8e5b5756e378d4039e6.
 
 ## Reading this matrix
@@ -17,9 +17,9 @@ The governing source defines the requirement; existing paths record inspected so
 | P9-03 | Platform dashboard with Tenant, Shop, entitlement, suspended Tenant, platform Admin, Device and sync-foundation metrics | Technical Blueprint §10.2; Roadmap Phase 9 | WP1 | No dedicated dashboard endpoint/page found; underlying tables exist | Missing | Reconcile metrics against authoritative fixtures and definitions |
 | P9-04 | Dashboard excludes Shop Sales, Cash, Debt, Stock valuation and Profit analytics | Technical Blueprint §10.2 | WP1, WP7 | No dashboard exists | Required negative boundary | API payload/UI inspection; forbidden aggregates absent |
 | P9-05 | Tenant search, filters, bounded pagination and detail | Roadmap Phase 9; Technical Blueprint §10.4 | WP1 | GET platform/operations/tenants; PlatformOperationsController::tenants(); Admin Shops workspace | Extend; current endpoint unbounded/N+1 | Server-side search/filter/page; stable order; bounded query count |
-| P9-06 | Shop registration and onboarding progress | Technical Blueprint §10.3; Phase 1 onboarding | WP2 | OnboardingService, OnboardingController, POST platform/tenants, Admin onboarding form | Reuse/verify; progress UI may need extension | Atomic one-Shop graph, Owner, Trial, branding/domain, Audit and change publication |
-| P9-07 | Primary Owner creation during onboarding | Technical Blueprint §10.3; Database Design §14 | WP2 | OnboardingService::onboard()/createOwner() | Reuse/verify | One active Owner; identity and forced reset behavior; no secret leakage |
-| P9-08 | Primary Owner recovery and reassignment | Roadmap Phase 9; Technical Blueprint §10.4 | WP2 | No Platform Owner recovery/reassignment service/route found in inspected Identity/TenantShop surface; StaffService is Staff-only | Missing | Serialized invariant, old session invalidation, recovery, Audit and rollback |
+| P9-06 | Shop registration and onboarding progress | Technical Blueprint §10.3; Phase 1 onboarding | WP2 | OnboardingService, OnboardingController, POST platform/tenants, Admin onboarding form | Owner accepted WP2 | Atomic one-Shop graph, Owner, Trial, branding/domain, Audit and change publication |
+| P9-07 | Primary Owner creation during onboarding | Technical Blueprint §10.3; Database Design §14 | WP2 | OnboardingService::onboard()/createOwner() | Owner accepted WP2 | One active Owner; identity and forced reset behavior; no secret leakage |
+| P9-08 | Primary Owner recovery and reassignment | Roadmap Phase 9; Technical Blueprint §10.4 | WP2 | OwnerInvitationService, OwnerLifecycleService and OwnerActivationController | Owner accepted WP2 | Serialized invariant, old session invalidation, recovery, Audit and rollback |
 | P9-09 | Activation, renewal, upgrade, downgrade and Trial extension | Database Design §13; Phase 1 subscription ops | WP3 | SubscriptionService, SubscriptionQuery, Platform operations API and Admin Plans | Reuse/verify | Immutable half-open periods/events, reason, Audit, change publication, overlap and Staff-cap refusal |
 | P9-10 | Expiry recording and visibility | Phase 1 subscription ops; Roadmap Phase 9 | WP3 | RecordSubscriptionExpiries Spark command; SubscriptionQuery | Reuse/verify | Repeat-safe expiry event; no entitlement mutation |
 | P9-11 | Tenant/Shop suspend, reactivate and close | Roadmap Phase 9; Phase 1 lifecycle ops | WP5 | PlatformLifecycleService, Platform operations routes/UI | Reuse/verify | Valid transitions; CLOSED terminal; AccessGate and cross-host effects; atomic evidence |
@@ -78,11 +78,11 @@ Allowed statuses: NOT STARTED, IN PROGRESS, BLOCKED, READY FOR MANUAL VERIFICATI
 The implementation report is `WP1_Implementation_Report_and_Local_Verification.md`. WP1-M01 through WP1-M38 are covered by the Owner's package-level manual verification and acceptance statement; individual observations were not separately recorded here. The package acceptance is not inferred from source existence or static review.
 
 
-## WP2 traceability status — 28 November 2026
+## WP2 traceability status — 15 December 2026
 
-**Overall status: CONTRACT PREPARED — implementation not started; awaiting Owner review/approval.** WP1 acceptance satisfies the dependency gate. The Owner's instruction to begin WP2 authorized source inventory and contract preparation; code changes require approval of the detailed WP2 contract.
+**Accepted and closed.** The Owner reported successful manual verification for the package. The following table preserves the original planning assessment from 28 November 2026.
 
-| WP2 ID | Requirement | Existing source / gap | Proposed owner | Current status |
+| WP2 ID | Requirement | Existing source / gap | Proposed owner | Planning status |
 |---|---|---|---|---|
 | WP2-01 | Guided Tenant/Shop registration and readiness | Existing OnboardingService and Admin 3-step form; no server readiness/progress endpoint | TenantShop + Admin UI | CONTRACT PREPARED |
 | WP2-02 | Pending onboarding does not claim activation | Current service immediately creates ACTIVE Tenant/Shop/Owner | TenantShop | CONTRACT PREPARED |
@@ -104,4 +104,4 @@ Detailed documents:
 - [WP2 source inventory and gap analysis](WP2_Existing_Source_Inventory_and_Gap_Analysis.md)
 - [WP2 detailed implementation contract](WP2_Tenant_Onboarding_and_Primary_Owner_Lifecycle_Contract.md)
 
-WP2 code must not begin until the Owner approves the proposed pending-invitation/acceptance model, Shield Magic Link recovery integration, and transaction boundaries. WP3 remains blocked until WP2 is implemented, locally verified and explicitly accepted.
+WP2 satisfies the acceptance dependency for WP3. See the [Owner acceptance record](../acceptance/2026-12-15-phase-09-wp2-owner-acceptance.md).

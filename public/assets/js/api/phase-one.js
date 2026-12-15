@@ -44,6 +44,18 @@ export const phaseOneApi = {
         return apiRequest('/api/v1/platform/operations/tenants' + (suffix ? '?' + suffix : ''));
     },
     platformTenant: (publicId) => apiRequest('/api/v1/platform/operations/tenants/' + encodeURIComponent(publicId)),
+    ownerInvitation: (publicId, values) => apiRequest(
+        `/api/v1/platform/operations/tenants/${encodeURIComponent(publicId)}/owner/invitation`,
+        json('POST', values)
+    ),
+    ownerRecovery: (publicId, values) => apiRequest(
+        `/api/v1/platform/operations/tenants/${encodeURIComponent(publicId)}/owner/recovery`,
+        json('POST', values)
+    ),
+    ownerReassign: (publicId, values) => apiRequest(
+        `/api/v1/platform/operations/tenants/${encodeURIComponent(publicId)}/owner/reassign`,
+        json('POST', values)
+    ),
     subscriptionAction: (id, values) => apiRequest(
         `/api/v1/platform/operations/tenants/${id}/subscriptions`,
         json('POST', values)
@@ -57,6 +69,7 @@ export const phaseOneApi = {
         json('POST', values)
     ),
     subscription: () => apiRequest('/api/v1/shop/subscription'),
+    checkOnboarding: (values) => apiRequest('/api/v1/platform/tenants/check', json('POST', values)),
     onboard: (values) => apiRequest('/api/v1/platform/tenants', json('POST', values)),
     auditOwner: (query = '') => apiRequest(`/api/v1/shop/audit-events${query}`),
     auditOwnerDetail: (id) => apiRequest(`/api/v1/shop/audit-events/${id}`),

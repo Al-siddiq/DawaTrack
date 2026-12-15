@@ -1,10 +1,10 @@
 # Phase 9 WP2 — Detailed Implementation Contract
 
 **Package:** WP2 — Tenant Onboarding and Primary Owner Lifecycle  
-**Status:** Prepared for Owner review; implementation has not started.  
+**Status:** Owner accepted WP2 and approved closure on 15 December 2026.
 **Dependency:** WP1 — Owner-accepted on 28 November 2026.  
-**Implementation branch:** `docs/phase-9-strategic-implementation-plan`  
-**Cumulative PR:** #61, open against `main`.  
+**Implementation branch:** `phase-9/wp2-tenant-onboarding-primary-owner`
+**Implementation PR:** [#62](https://github.com/Al-siddiq/DawaTrack/pull/62)
 **Scope authority:** Approved Phase 9 Strategic Implementation Plan, §5 WP2; Technical Blueprint; Database/Schema Design v1.1; Phase 1 onboarding and identity contracts; security and Audit foundations.
 
 ## 1. Objective
@@ -292,4 +292,4 @@ No CI/runtime pass may be claimed unless actually executed.
 
 ## 15. Authorization boundary
 
-This is the detailed WP2 implementation contract prepared after the Owner authorized beginning WP2. **No WP2 code has been changed yet.** Review and approval of this contract is the next gate. Implementation begins only after the Owner approves the proposed pending-invitation/acceptance model, Shield Magic Link recovery behavior and transaction boundaries.
+The Owner approved acceptance before transfer and mandatory password reset with prior session revocation. Successful manual verification and package closure are recorded in the [Owner acceptance record](../acceptance/2026-12-15-phase-09-wp2-owner-acceptance.md).

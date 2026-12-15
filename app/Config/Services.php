@@ -62,7 +62,34 @@ class Services extends BaseService
 
         return new \App\Modules\TenantShop\Application\OnboardingService(
             db_connect(),
-            static::auditService()
+            static::auditService(),
+            static::userSessionRevocation()
+        );
+    }
+
+    public static function ownerLifecycleService(bool $getShared = true): \App\Modules\Identity\Application\OwnerLifecycleService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('ownerLifecycleService');
+        }
+
+        return new \App\Modules\Identity\Application\OwnerLifecycleService(
+            db_connect(),
+            static::auditService(),
+            static::userSessionRevocation()
+        );
+    }
+
+    public static function ownerInvitationService(bool $getShared = true): \App\Modules\Identity\Application\OwnerInvitationService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('ownerInvitationService');
+        }
+
+        return new \App\Modules\Identity\Application\OwnerInvitationService(
+            db_connect(),
+            static::auditService(),
+            static::userSessionRevocation()
         );
     }
 

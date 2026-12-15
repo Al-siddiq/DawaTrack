@@ -20,6 +20,8 @@ $routes->get('platform-admin/mfa', 'Web\AdminAuthController::stepUp', ['as' => '
 $routes->post('platform-admin/mfa/restart', 'Web\AdminAuthController::restart', ['as' => 'admin.mfa.restart', 'filter' => 'platformAdminIdentity']);
 $routes->get('platform-admin', 'Web\ShellController::admin', ['as' => 'admin.shell', 'filter' => 'platformAdmin:platform.access']);
 $routes->get('logout', 'Web\SecuritySessionController::logout', ['as' => 'dawatrack.logout']);
+$routes->get('owner/activate', 'Web\\OwnerActivationController::show', ['as' => 'owner.activate', 'filter' => 'authenticated']);
+$routes->post('owner/activate', 'Web\\OwnerActivationController::complete', ['filter' => 'authenticated']);
 
 $routes->get('change-password', 'Web\\PasswordChangeController::show', ['as' => 'password.change','filter' => 'authenticated',
     ]
@@ -27,7 +29,10 @@ $routes->get('change-password', 'Web\\PasswordChangeController::show', ['as' => 
 
 $routes->post('change-password', 'Web\\PasswordChangeController::update', ['filter' => 'authenticated',]);
 
-service('auth')->routes($routes, ['except' => ['register', 'logout']]);
+service('auth')->routes($routes, ['except' => ['register', 'logout', 'magic-link']]);
+$routes->get('login/magic-link', 'Web\MagicLinkController::loginView', ['as' => 'magic-link']);
+$routes->post('login/magic-link', 'Web\MagicLinkController::loginAction');
+$routes->get('login/verify-magic-link', 'Web\MagicLinkController::verify', ['as' => 'verify-magic-link']);
 
 $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->get('health/live', 'Api\HealthController::live', ['as' => 'api.health.live']);
@@ -223,6 +228,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->get('shop/assets/(:segment)', 'Api\AssetController::show/$1', ['filter' => 'authenticated']);
     $routes->get('shop/audit-events', 'Api\AuditController::ownerIndex', ['filter' => 'authenticated']);
     $routes->get('shop/audit-events/(:segment)', 'Api\AuditController::ownerDetail/$1', ['filter' => 'authenticated']);
+    $routes->post('platform/tenants/check', 'Api\OnboardingController::check', ['filter' => 'platformAdmin:platform.onboard']);
     $routes->post('platform/tenants', 'Api\OnboardingController::create', ['as' => 'api.platform.tenants.create', 'filter' => 'platformAdmin:platform.onboard']);
     $routes->get('platform/domains', 'Api\PlatformDomainController::index', ['filter' => 'platformAdmin:platform.domains']);
     $routes->post('platform/domains/(:segment)/tls', 'Api\PlatformDomainController::tls/$1', ['filter' => 'platformAdmin:platform.domains']);
@@ -233,6 +239,9 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->get('platform/operations/dashboard', 'Api\PlatformOperationsController::dashboard', ['filter' => 'platformAdmin:platform.access']);
     $routes->get('platform/operations/tenants', 'Api\PlatformOperationsController::tenants', ['filter' => 'platformAdmin:platform.access']);
     $routes->get('platform/operations/tenants/(:segment)', 'Api\PlatformOperationsController::tenantDetail/$1', ['filter' => 'platformAdmin:platform.access']);
+    $routes->post('platform/operations/tenants/(:segment)/owner/invitation', 'Api\\PlatformOperationsController::ownerInvitation/$1', ['filter' => 'platformAdmin:platform.tenants']);
+$routes->post('platform/operations/tenants/(:segment)/owner/recovery', 'Api\\PlatformOperationsController::ownerRecovery/$1', ['filter' => 'platformAdmin:platform.tenants']);
+$routes->post('platform/operations/tenants/(:segment)/owner/reassign', 'Api\\PlatformOperationsController::ownerReassign/$1', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->post('platform/operations/tenants/(:segment)/subscriptions', 'Api\PlatformOperationsController::subscription/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
     $routes->post('platform/operations/tenants/(:segment)/(:segment)', 'Api\PlatformOperationsController::tenantLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->post('platform/operations/shops/(:segment)/(:segment)', 'Api\PlatformOperationsController::shopLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
