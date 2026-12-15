@@ -6,6 +6,7 @@ namespace App\Modules\Platform\Application;
 
 use App\Exceptions\ApiException;
 use App\Support\UtcTimestamp;
+use App\Modules\Subscription\Application\SubscriptionQuery;
 use CodeIgniter\Database\BaseConnection;
 
 final class PlatformTenantDirectoryQuery
@@ -178,7 +179,8 @@ final class PlatformTenantDirectoryQuery
 
     private function baseSql(): string
     {
-        return <<<'SQL'
+        $periods = SubscriptionQuery::PERIODS;
+        return <<<SQL
 SELECT
     t.id AS sort_id,
     t.public_id AS tenant_public_id,
@@ -223,7 +225,7 @@ LEFT JOIN (
         MAX(CASE WHEN sub.starts_at <= clock.as_of AND sub.ends_at > clock.as_of THEN sub.ends_at ELSE NULL END) AS current_ends_at,
         SUM(CASE WHEN sub.starts_at > clock.as_of THEN 1 ELSE 0 END) AS future_count,
         MAX(CASE WHEN sub.ends_at <= clock.as_of THEN sub.ends_at ELSE NULL END) AS latest_ended
-    FROM subscriptions sub
+    FROM {$periods} sub
     INNER JOIN subscription_plans plan ON plan.id = sub.subscription_plan_id
     CROSS JOIN (SELECT ? AS as_of) clock
     GROUP BY sub.tenant_id

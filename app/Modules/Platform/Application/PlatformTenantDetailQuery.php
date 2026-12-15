@@ -6,6 +6,7 @@ namespace App\Modules\Platform\Application;
 
 use App\Exceptions\ApiException;
 use App\Support\UtcTimestamp;
+use App\Modules\Subscription\Application\SubscriptionQuery;
 use CodeIgniter\Database\BaseConnection;
 
 final class PlatformTenantDetailQuery
@@ -54,6 +55,7 @@ SQL, [$publicId])->getRowArray();
             throw new ApiException('RESOURCE_NOT_FOUND', 'Tenant not found.', 404);
         }
 
+        $periods = SubscriptionQuery::PERIODS;
         $asOf = UtcTimestamp::now();
         $tenantId = (int) $tenant['tenant_internal_id'];
         $shopId = $tenant['shop_internal_id'] === null ? null : (int) $tenant['shop_internal_id'];
@@ -94,11 +96,11 @@ SQL, [$tenantId])->getResultArray();
             ->countAllResults();
 
         $currentCount = (int) ($this->db->query(
-            'SELECT COUNT(*) AS total FROM subscriptions WHERE tenant_id = ? AND starts_at <= ? AND ends_at > ?',
+            "SELECT COUNT(*) AS total FROM {$periods} s WHERE tenant_id = ? AND starts_at <= ? AND ends_at > ?",
             [$tenantId, $asOf, $asOf],
         )->getRowArray()['total'] ?? 0);
 
-        $currentRows = $this->db->query(<<<'SQL'
+        $currentRows = $this->db->query(<<<SQL
 SELECT sub.public_id,
        sub.entitlement_type,
        sub.plan_code_snapshot AS plan_code,
@@ -106,7 +108,7 @@ SELECT sub.public_id,
        sub.ends_at,
        sub.max_active_staff_snapshot,
        plan.name AS plan_name
-FROM subscriptions sub
+FROM {$periods} sub
 INNER JOIN subscription_plans plan ON plan.id = sub.subscription_plan_id
 WHERE sub.tenant_id = ?
   AND sub.starts_at <= ?
@@ -115,7 +117,7 @@ ORDER BY sub.starts_at DESC, sub.id DESC
 LIMIT 2
 SQL, [$tenantId, $asOf, $asOf])->getResultArray();
 
-        $next = $this->db->query(<<<'SQL'
+        $next = $this->db->query(<<<SQL
 SELECT sub.public_id,
        sub.entitlement_type,
        sub.plan_code_snapshot AS plan_code,
@@ -123,7 +125,7 @@ SELECT sub.public_id,
        sub.ends_at,
        sub.max_active_staff_snapshot,
        plan.name AS plan_name
-FROM subscriptions sub
+FROM {$periods} sub
 INNER JOIN subscription_plans plan ON plan.id = sub.subscription_plan_id
 WHERE sub.tenant_id = ?
   AND sub.starts_at > ?
@@ -131,7 +133,7 @@ ORDER BY sub.starts_at ASC, sub.id ASC
 LIMIT 1
 SQL, [$tenantId, $asOf])->getRowArray();
 
-        $history = $this->db->query(<<<'SQL'
+        $history = $this->db->query(<<<SQL
 SELECT sub.public_id,
        sub.entitlement_type,
        sub.plan_code_snapshot AS plan_code,
@@ -139,7 +141,7 @@ SELECT sub.public_id,
        sub.ends_at,
        sub.max_active_staff_snapshot,
        plan.name AS plan_name
-FROM subscriptions sub
+FROM {$periods} sub
 INNER JOIN subscription_plans plan ON plan.id = sub.subscription_plan_id
 WHERE sub.tenant_id = ?
   AND sub.ends_at <= ?

@@ -63,6 +63,7 @@ export const AdminApp = {
       directoryFilters = reactive({ tenant_status: "", shop_status: "", entitlement_status: "" }),
       tenantDetail = ref(null),
       tenantDetailLoading = ref(false),
+      planDetails = reactive({}),
       operationForms = reactive({}),
       ownerActionForm = reactive({ target_name: "", target_email: "", reason: "" });
     const form = reactive({
@@ -154,6 +155,7 @@ export const AdminApp = {
     let operationsGeneration = 0;
     async function loadOperations(pageNumber = 1) {
       const generation = ++operationsGeneration;
+      Object.keys(planDetails).forEach(id => delete planDetails[id]);
       operationsLoading.value = true;
       tenants.value = [];
       clearErrors();
@@ -248,7 +250,9 @@ export const AdminApp = {
     function operationForm(tenant) {
       return (operationForms[tenant.public_id] ??= reactive({
         operation: "ACTIVATE",
-        plan_code: "STARTER",
+        plan_code: "",
+        start_mode: "BOUNDARY",
+        days: "1",
         starts_at: "",
         ends_at: "",
         external_reference: "",
@@ -308,26 +312,67 @@ export const AdminApp = {
         domainReason[domain.public_id] = "";
       }, "Web address updated.");
     }
+    function accessText(mode) {
+      return ({
+        FULL: "Normal access within assigned permissions",
+        READ_ONLY: "View saved records only",
+        BLOCKED: "Shop access is paused",
+        CLOSED: "Business closed",
+      })[mode] || "Check access";
+    }
+    async function loadPlan(tenant, view = "periods", cursor = "") {
+      if (!can("platform.subscriptions") || blocked.value) return;
+      const id = tenant.public_id;
+      await run(async () => {
+        const response = await phaseOneApi.subscriptionState(id, { view, cursor });
+        if (page.value !== "plans") return;
+        planDetails[id] = response.data;
+        const data = operationForm(tenant);
+        if (!response.data.plans.some(plan => plan.code === data.plan_code)) {
+          data.plan_code = response.data.plans.find(plan => plan.code !== "TRIAL")?.code || "";
+        }
+      }, "", id);
+    }
     async function subscriptionAction(tenant) {
       if (!can("platform.subscriptions") || blocked.value) return;
+      const id = tenant.public_id;
       const data = operationForm(tenant);
-      if (
-        !(await confirmation.ask({
-          title: "Apply this plan change?",
-          message: `${tenant.shop_name}: ${data.operation.toLowerCase()} ${data.plan_code.toLowerCase()} from ${data.starts_at} to ${data.ends_at} UTC. This affects shop access and staff places. Existing plan periods stay in history.`,
-          confirm: "Apply plan change",
-        }))
-      )
-        return;
-      await run(
-        async () => {
-          await phaseOneApi.subscriptionAction(tenant.public_id, data);
-          await loadOperations();
-          data.reason = "";
-        },
-        "Plan change saved.",
-        tenant.public_id,
-      );
+      const values = { ...data };
+      const generation = operationsGeneration;
+      let preview;
+      await run(async () => {
+        preview = (await phaseOneApi.previewSubscription(id, values)).data;
+      }, "", id);
+      if (!preview || generation !== operationsGeneration || page.value !== "plans") return;
+      const start = values.start_mode === "NOW" ? "when you confirm" : preview.starts_at + " UTC";
+      const details = [
+        tenant.shop_name + " — " + preview.plan,
+        "From " + start + " until " + preview.ends_at + " UTC.",
+        "Monthly price " + preview.currency + " " + preview.amount + ".",
+        "Active staff " + preview.active_staff + " of " + preview.limit + " allowed.",
+        "Now — " + accessText(preview.access_now) + ".",
+        "At the start, if account status stays the same — " + accessText(preview.access_at_start) + ".",
+        "A lower scheduled limit restricts new staff immediately.",
+        "Reason — " + values.reason,
+        values.external_reference && "Reference — " + values.external_reference,
+      ].filter(Boolean).join(" ");
+      if (!(await confirmation.ask({ title: "Apply this plan change?", message: details, confirm: "Apply plan change" }))) return;
+      if (generation !== operationsGeneration || page.value !== "plans" || blocked.value || JSON.stringify(values) !== JSON.stringify(data)) return;
+      let saved = false;
+      await run(async () => {
+        await phaseOneApi.subscriptionAction(id, { ...values, confirmed: true, review: preview.review });
+        saved = true;
+        delete operationForms[id];
+        delete planDetails[id];
+        await loadOperations(operationsPagination.value.page);
+      }, "Plan change saved.", id);
+      if (error.value && saved) {
+        notice.value = "";
+        error.value = "Plan saved. Reload the list to see the change.";
+      } else if (error.value) {
+        delete planDetails[id];
+        error.value += " Check the plan history before trying again.";
+      }
     }
     async function lifecycle(tenant, type, command) {
       if (!can("platform.tenants") || blocked.value) return;
@@ -379,20 +424,47 @@ export const AdminApp = {
         { disabled: blocked.value, errors: fieldErrors[key] || [], ...options },
       );
     }
-    function timeline(subscription) {
-      return h(
-        UiAccordion,
-        { title: "Entitlement summary" },
-        {
+    function timeline(tenant) {
+      if (page.value !== "plans" || !can("platform.subscriptions")) return null;
+      const info = planDetails[tenant.public_id];
+      if (!info) return action("View plans and history", () => loadPlan(tenant), blocked.value);
+      const { view, items, next_cursor } = info.timeline;
+      const events = view === "events";
+      return h("div", { class: "trading-stack" }, [
+        facts([
+          ["Shop access", accessText(info.access.mode)],
+          ["Next plan", info.next ? info.next.plan_code_snapshot + " from " + info.next.starts_at + " UTC" : "None scheduled"],
+        ]),
+        h("div", { class: "ui-actions" }, [
+          action("Plan periods", () => loadPlan(tenant), blocked.value),
+          action("Plan activity", () => loadPlan(tenant, "events"), blocked.value),
+        ]),
+        h(UiAccordion, { title: events ? "Plan activity" : "Plan periods and expiry" }, {
           default: () => [
-            h("p", "Scheduled future periods: " + (subscription.future_count || 0)),
-            note("Open Tenant details to review the next and recent entitlement periods. Activity remains available in the Audit workspace."),
+            !items.length && note("No saved entries."),
+            ...items.map(row => h("section", { key: row.public_id, class: "commercial-card" }, [
+              h("h4", row.plan_code_snapshot + " — " + (events ? managementLabel(row.event_type) : row.state)),
+              facts([
+                ["Period reference", row.subscription_public_id || row.public_id],
+                ...(events ? [["Effective (UTC)", row.effective_at]] : [
+                  ["Starts (UTC)", row.starts_at], ["Ends (UTC)", row.ends_at],
+                  ...(row.ends_at !== row.original_ends_at ? [["Original end (UTC)", row.original_ends_at]] : []),
+                  ["Monthly price", row.currency_code + " " + row.price_amount_snapshot],
+                  ["Staff allowed", row.max_active_staff_snapshot],
+                ]),
+                ["Recorded (UTC)", row.created_at], ["Reference", row.external_reference || "None"],
+                ["Reason", row.reason || "None"],
+              ]),
+            ])),
+            next_cursor && action("Older entries", () => loadPlan(tenant, view, next_cursor), blocked.value),
           ],
-        },
-      );
+        }),
+      ]);
     }
     function planForm(tenant) {
       if (!can("platform.subscriptions") || page.value !== "plans") return null;
+      const info = planDetails[tenant.public_id];
+      if (!info || ["CLOSED", "ONBOARDING"].includes(tenant.status)) return null;
       const data = operationForm(tenant),
         prefix = `plan-${tenant.public_id}`;
       const f = (key, label, options = {}) =>
@@ -423,13 +495,18 @@ export const AdminApp = {
                   `${prefix}-operation`,
                   "Change",
                   data.operation,
-                  set(data, "operation"),
+                  value => {
+                    data.operation = value;
+                    data.ends_at = "";
+                    data.start_mode = "BOUNDARY";
+                    data.plan_code = value === "EXTEND" ? "TRIAL" : info.plans.find(plan => plan.code !== "TRIAL")?.code || "";
+                  },
                   [
                     ["ACTIVATE", "Start plan access"],
                     ["RENEW", "Renew plan"],
                     ["UPGRADE", "Move to a larger plan"],
                     ["DOWNGRADE", "Move to a smaller plan"],
-                    ["EXTEND", "Extend the plan period"],
+                    ["EXTEND", "Extend the Trial"],
                   ],
                   { disabled: blocked.value },
                 ),
@@ -438,26 +515,30 @@ export const AdminApp = {
                   "Plan",
                   data.plan_code,
                   set(data, "plan_code"),
-                  [
-                    ["STARTER", "Starter"],
-                    ["GROWTH", "Growth"],
-                    ["TRIAL", "Trial"],
-                  ],
-                  { disabled: blocked.value },
+                  info.plans.filter(plan => (plan.code === "TRIAL") === (data.operation === "EXTEND"))
+                    .map(plan => [plan.code, plan.name + " · " + plan.max_active_staff + " staff"]),
+                  { disabled: blocked.value || data.operation === "EXTEND" },
                 ),
-                f("starts_at", "Starts (UTC)", {
-                  type: "datetime-local",
-                  required: true,
+                data.operation === "EXTEND"
+                  ? f("days", "Extra Trial days (1 to 30)", { type: "number", min: 1, max: 30, required: true })
+                  : selectField(prefix + "-start-mode", "When to start", data.start_mode, set(data, "start_mode"), [
+                      ["BOUNDARY", "When the last saved plan ends"],
+                      ["NOW", "Now"],
+                      ["DATE", "Choose a UTC date"],
+                    ], { disabled: blocked.value }),
+                data.start_mode === "DATE" && f("starts_at", "Starts (UTC)", {
+                  type: "datetime-local", required: true,
                 }),
-                f("ends_at", "Ends (UTC)", {
+                data.operation !== "EXTEND" && f("ends_at", "Ends (UTC)", {
                   type: "datetime-local",
-                  required: true,
+                  required: !(data.operation === "UPGRADE" && data.start_mode === "NOW"),
+                  help: data.operation === "UPGRADE" && data.start_mode === "NOW"
+                    ? "Leave this empty to keep the exact paid end time." : "",
                 }),
-                note(
-                  "These times use UTC. Enter the intended UTC time; this form does not convert from your device’s time zone.",
-                ),
+                note("Times use UTC. For a continuous renewal, keep the exact saved end. After expiry, choose now or a future date."),
                 f("external_reference", "External reference (optional)", {
                   maxlength: 120,
+                  help: "Use the payment reference only. Do not enter card details.",
                 }),
                 f("reason", "Why are you changing this plan?", {
                   required: true,
@@ -500,7 +581,7 @@ export const AdminApp = {
             ["Scheduled plan periods", subscription.future_count || 0],
           ]),
           action("View Tenant details", () => openTenantDetail(tenant), blocked.value),
-          timeline(subscription),
+          timeline(tenant),
           planForm(tenant),
           page.value === "shops" &&
             can("platform.tenants") &&

@@ -242,6 +242,8 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->post('platform/operations/tenants/(:segment)/owner/invitation', 'Api\\PlatformOperationsController::ownerInvitation/$1', ['filter' => 'platformAdmin:platform.tenants']);
 $routes->post('platform/operations/tenants/(:segment)/owner/recovery', 'Api\\PlatformOperationsController::ownerRecovery/$1', ['filter' => 'platformAdmin:platform.tenants']);
 $routes->post('platform/operations/tenants/(:segment)/owner/reassign', 'Api\\PlatformOperationsController::ownerReassign/$1', ['filter' => 'platformAdmin:platform.tenants']);
+    $routes->get('platform/operations/tenants/(:segment)/subscriptions', 'Api\PlatformOperationsController::subscriptionState/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
+    $routes->post('platform/operations/tenants/(:segment)/subscriptions/preview', 'Api\PlatformOperationsController::previewSubscription/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
     $routes->post('platform/operations/tenants/(:segment)/subscriptions', 'Api\PlatformOperationsController::subscription/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
     $routes->post('platform/operations/tenants/(:segment)/(:segment)', 'Api\PlatformOperationsController::tenantLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->post('platform/operations/shops/(:segment)/(:segment)', 'Api\PlatformOperationsController::shopLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);

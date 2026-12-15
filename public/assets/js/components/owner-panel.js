@@ -520,6 +520,9 @@ export const OwnerPanel = {
               `${s.active_staff ?? "—"} / ${s.staff_limit ?? "—"}`,
             ],
             ["Staff places left", s.remaining_staff_capacity ?? "—"],
+            ...(s.scheduled_reduction ? [["Upcoming staff limit",
+              s.scheduled_reduction.staff_limit + " from " + s.scheduled_reduction.starts_at +
+              " UTC. New staff must fit this limit now."]] : []),
           ]),
           h(
             "p",

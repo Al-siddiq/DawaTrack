@@ -56,6 +56,13 @@ export const phaseOneApi = {
         `/api/v1/platform/operations/tenants/${encodeURIComponent(publicId)}/owner/reassign`,
         json('POST', values)
     ),
+    subscriptionState: (id, filters) => apiRequest(
+        `/api/v1/platform/operations/tenants/${id}/subscriptions?${new URLSearchParams(filters)}`
+    ),
+    previewSubscription: (id, values) => apiRequest(
+        `/api/v1/platform/operations/tenants/${id}/subscriptions/preview`,
+        json('POST', values)
+    ),
     subscriptionAction: (id, values) => apiRequest(
         `/api/v1/platform/operations/tenants/${id}/subscriptions`,
         json('POST', values)

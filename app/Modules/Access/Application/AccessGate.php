@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Access\Application;
 
+use App\Modules\Subscription\Application\SubscriptionQuery;
 use CodeIgniter\Database\BaseConnection;
 
 final class AccessGate
@@ -12,7 +13,7 @@ final class AccessGate
     {
     }
 
-    public function evaluate(int $tenantId, int $shopId): AccessDecision
+    public function evaluate(int $tenantId, int $shopId, ?string $now = null): AccessDecision
     {
         $tenant = $this->database->table('tenants')->select('status')->where('id', $tenantId)->get()->getRowArray();
         $shop = $this->database->table('shops')->select('status')->where(['id' => $shopId, 'tenant_id' => $tenantId])->get()->getRowArray();
@@ -26,10 +27,10 @@ final class AccessGate
             return new AccessDecision('BLOCKED', 'Shop onboarding is not complete.');
         }
 
-        $now = gmdate('Y-m-d H:i:s.u');
-        $subscription = $this->database->table('subscriptions')->where('tenant_id', $tenantId)->where('starts_at <=', $now)->where('ends_at >', $now)->orderBy('starts_at', 'DESC')->get(1)->getRowArray();
+        $now ??= \App\Support\UtcTimestamp::now();
+        $subscription = (new SubscriptionQuery($this->database))->current($tenantId, $now);
         if (! $subscription) {
-            return new AccessDecision('READ_ONLY', 'Your plan has ended. You can view records but cannot make changes.');
+            return new AccessDecision('READ_ONLY', 'No plan is active. You can view records but cannot make changes.');
         }
 
         return new AccessDecision('FULL', 'Access is active.', $subscription['plan_code_snapshot'], $subscription['ends_at']);
