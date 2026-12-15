@@ -1,7 +1,7 @@
 # Phase 9 — WP2 Implementation Report and Local Verification
 
 **Work package:** WP2 — Tenant Onboarding and Primary Owner Lifecycle
-**Status:** In progress. See section 11 for current verification.
+**Status:** Owner accepted and closure approved on 15 December 2026. See section 12.
 **Dependency:** WP1 manually verified and accepted by the Owner on 28 November 2026.
 **Branch:** `phase-9/wp2-tenant-onboarding-primary-owner`
 **Schema migrations:** None added.
@@ -206,7 +206,7 @@ Also verify Admin Owner controls are unavailable without `platform.tenants`, pro
 
 ## 8. Acceptance gate
 
-**WP2 remains IN PROGRESS.** Do not mark the manual scenarios PASS from source inspection or JavaScript parsing. Resolve any local failure and repeat the affected tests. WP3 must not commence until the Owner completes local verification and explicitly accepts WP2.
+The Owner satisfied the acceptance gate on 15 December 2026. See section 12.
 
 ## 9. Local verification update, 13 December 2026
 
@@ -233,8 +233,14 @@ The Owner approved acceptance before transfer and mandatory password reset with 
 
 Local checks passed with PHP 8.4, CI4 route registration, the frontend build, the WP2 JS contract and PHPUnit (11 tests, 43 assertions). Tests used in-memory SQLite, simulated advisory lock responses and omitted MySQL row-lock syntax. They exercise invitation creation/resend, stale and repeated acceptance, rollback on missing sync generation, superseding another invitation, credential cleanup, forced reset and rejected cache writes.
 
-Still required before release
+Verification checklist at implementation handover (13 December 2026)
 
 - Run the contract checklist on disposable MySQL with concurrent acceptances and injected failures.
 - Verify actual SMTP success and failure, expired links, fresh sign-in after reset, browser sessions and MFA. Compare response timing for existing and unknown accounts on the deployment SAPI. FastCGI can finish the public response before mail handling. Other servers may buffer the response.
 - Verify mobile and desktop flows and record Owner acceptance. Keep WP3 on hold.
+
+## 12. Owner acceptance
+
+**15 December 2026 — Accepted and closed.** The Owner reported successful manual verification and explicitly approved closure of WP2. This decision supersedes the earlier pending status.
+
+The Owner’s local PHP 8.2.4 run passed 11 tests with 44 assertions. The frontend contract exited with code 0. Section 11 documents a separate engineering run. The [Owner acceptance record](../acceptance/2026-12-15-phase-09-wp2-owner-acceptance.md) records the decision at package level without assigning unreported case results.
