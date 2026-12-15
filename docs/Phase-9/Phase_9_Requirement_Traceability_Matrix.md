@@ -108,4 +108,4 @@ WP2 satisfies the acceptance dependency for WP3. See the [Owner acceptance recor
 
 ## WP3 implementation status — 15 December 2026
 
-The Owner approved immediate paid upgrades, gap-preserving late renewal and enforcement of scheduled Staff reductions. PR #64 implements P9-09 and P9-10. The [contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) maps the original gaps to the [manual cases](WP3_Manual_Verification.md). See the [engineering report](WP3_Implementation_Report.md) for executed checks and remaining verification. WP3 acceptance is pending.
+The Owner approved immediate paid upgrades, gap-preserving late renewal and enforcement of scheduled Staff reductions. PR #64 implements P9-09 and P9-10. The [contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) maps the original gaps to the [manual cases](WP3_Manual_Verification.md). See the [engineering report](WP3_Implementation_Report.md) for executed checks and remaining verification. WP3 was accepted on 15 December 2026 after all 15 manual checks passed.

@@ -1,6 +1,6 @@
 # Phase 9 WP3 — Subscription and Entitlement Operations
 
-PR #64 targets main after WP2. Engineering checks ran on 15 December 2026. Owner verification remains open.
+PR #64 targets main after WP2. Engineering checks ran on 15 December 2026. Owner verified all 15 scenarios and accepted WP3 on 15 December 2026.
 
 ## Operator walkthrough
 
@@ -24,6 +24,6 @@ SubscriptionQuery provides the effective end for AccessGate, Staff checks, Shop 
 - The frontend build and WP2 and WP3 UI contracts passed. The WP3 contract exercises isolated Admin actions and compares the three changed frontend modules with built output. Unrelated build differences were excluded.
 - Phase 8 WP2 and WP3 PHP and JS contracts passed. The Phase 8 WP1 PHP date-range assertion and JS Sales history panel assertion failed identically on the unchanged PR baseline. They remain open separately.
 
-## Remaining verification
+## Original verification checklist before Owner acceptance
 
-Run the [15-case guide](WP3_Manual_Verification.md) on disposable MySQL 8.4. Confirm real locks, race conditions, query plans, expiry workers, permission and MFA checks, browser interaction, mobile layout and accessibility. No production data was used. No deployment or Owner acceptance is recorded.
+Run the [15-case guide](WP3_Manual_Verification.md) on disposable MySQL 8.4. Confirm real locks, race conditions, query plans, expiry workers, permission and MFA checks, browser interaction, mobile layout and accessibility. No production data was used. The Owner subsequently confirmed all 15 passes. See the [acceptance record](../acceptance/2026-12-15-phase-09-wp3-owner-acceptance.md).

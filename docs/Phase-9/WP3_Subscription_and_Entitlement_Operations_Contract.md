@@ -1,6 +1,6 @@
 # Phase 9 WP3 — Subscription and Entitlement Operations
 
-**Status** Owner approved all three decisions. Implementation in PR #64 awaits local verification. WP1 and WP2 are accepted. The baseline is [main at a9c8d61](https://github.com/Al-siddiq/DawaTrack/commit/a9c8d61b800800a739872efcd39d992b37dc3da2) after #62.
+**Status** Owner approved all three decisions. The Owner accepted PR #64 after all 15 manual checks passed. WP1 and WP2 are accepted. The baseline is [main at a9c8d61](https://github.com/Al-siddiq/DawaTrack/commit/a9c8d61b800800a739872efcd39d992b37dc3da2) after #62.
 
 This contract covers P9-09 and P9-10 in the [traceability matrix](Phase_9_Requirement_Traceability_Matrix.md), the [Phase 9 delivery sequence](Phase_9_Strategic_Implementation_Plan.md), Technical Blueprint §§12.4–12.9 and Database Design §13. [Manual verification](WP3_Manual_Verification.md) records the evidence required for acceptance.
 
