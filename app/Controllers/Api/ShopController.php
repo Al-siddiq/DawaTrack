@@ -261,11 +261,8 @@ final class ShopController extends BaseController
         return $this->execute(function () {
             $context = $this->context();
             $context->requireOwner();
-            $domains = db_connect()->table('shop_domains')
-                ->select('public_id,hostname,domain_type,verification_status,certificate_status,is_active,is_primary,verification_method,verification_reference,verified_at,activated_at')
-                ->where(['tenant_id' => $context->tenantId, 'shop_id' => $context->shopId])
-                ->get()
-                ->getResultArray();
+            $domains = (new \App\Modules\BrandingDomain\Application\DomainQuery(db_connect()))
+                ->ownerList($context->tenantId, $context->shopId);
 
             return $this->ok($domains);
         });
@@ -303,10 +300,14 @@ final class ShopController extends BaseController
             $context=$this->mutableContext();$context->requireOwner();
             $domain=db_connect()->table('shop_domains')->where(['tenant_id'=>$context->tenantId,'shop_id'=>$context->shopId,'public_id'=>$publicId])->get()->getRowArray();
             if(!$domain)throw new ApiException('RESOURCE_NOT_FOUND','Domain not found.',404);
-            $matched=(new DomainService(db_connect(),Services::auditService()))->verify(
-                $domain,
-                AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId),
-            );
+            try {
+                $matched=(new DomainService(db_connect(),Services::auditService()))->verify(
+                    $domain,
+                    AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId),
+                );
+            } catch (DomainException $exception) {
+                throw new ApiException('DOMAIN_STATE_CONFLICT', $exception->getMessage(), 409);
+            }
             if(!$matched)throw new ApiException('DNS_CHALLENGE_PENDING','The expected TXT value is not visible yet. Retry after DNS propagation.',409);
             return $this->ok(['verified'=>true]);
         });

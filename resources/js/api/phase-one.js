@@ -29,7 +29,8 @@ export const phaseOneApi = {
     requestDomain: (values) => apiRequest('/api/v1/shop/domains', json('POST', values)),
     rotateDomain: (id) => apiRequest(`/api/v1/shop/domains/${id}/rotate`, json('POST', {})),
     verifyDomain: (id) => apiRequest(`/api/v1/shop/domains/${id}/verify`, json('POST', {})),
-    platformDomains: () => apiRequest('/api/v1/platform/domains'),
+    platformDomains: filters => apiRequest('/api/v1/platform/domains?' + new URLSearchParams(filters)),
+    domainBranding: id => apiRequest('/api/v1/platform/domains/' + id + '/branding'),
     domainAction: (id, action, values) => apiRequest(
         `/api/v1/platform/domains/${id}/${action}`,
         json('POST', values)

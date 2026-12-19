@@ -123,8 +123,63 @@ export const AdminApp = {
         busy.value = false;
       }
     }
-    async function loadDomains() {
-      domains.value = (await phaseOneApi.platformDomains()).data;
+    const domainFilters = reactive({ q: "", domain_type: "", verification_status: "", certificate_status: "", is_active: "", is_primary: "" });
+    const domainPage = ref({});
+    const brandViews = reactive({});
+    let domainRequest = 0;
+    async function loadDomains(pageNumber = 1) {
+      const request = ++domainRequest;
+      domains.value = [];
+      domainPage.value = {};
+      Object.keys(brandViews).forEach(id => delete brandViews[id]);
+      const { data } = await phaseOneApi.platformDomains({ ...domainFilters, page: pageNumber });
+      if (request !== domainRequest) return;
+      domains.value = data.items;
+      domainPage.value = data;
+    }
+    function domainControls() {
+      const result = domainPage.value;
+      const load = number => run(() => loadDomains(number));
+      const filter = (key, label, options) => selectField("domain-" + key, label, domainFilters[key],
+        value => { domainFilters[key] = value; }, [["", "All"], ...options], { disabled: blocked.value });
+      const choices = (...values) => values.map(value => [value, managementLabel(value)]);
+      const yesNo = [["1", "Yes"], ["0", "No"]];
+      return h("div", { class: "trading-stack" }, [
+        field("admin-search", "Find a web address, business or Shop", domainFilters.q, value => { domainFilters.q = value; }, { type: "search", disabled: blocked.value }),
+        filter("domain_type", "Address type", choices("CUSTOM", "PLATFORM_SUBDOMAIN")),
+        filter("verification_status", "Ownership", choices("PENDING", "VERIFIED", "FAILED")),
+        filter("certificate_status", "Secure connection", choices("PENDING", "ACTIVE", "FAILED")),
+        filter("is_active", "Active", yesNo),
+        filter("is_primary", "Main address", yesNo),
+        action("Search or reload", () => load(1), blocked.value, "btn-outline-primary", { icon: "refresh" }),
+        busy.value && h(UiLoading, { label: "Checking web addresses…" }),
+        result.as_of && h("small", result.total + " addresses · saved status at " + result.as_of + " UTC. No live DNS or certificate check."),
+        result.pages > 1 && pager({ page: result.page, total_pages: result.pages }, blocked.value, load),
+      ].filter(Boolean));
+    }
+    function brandPreview(domain) {
+      const id = domain.public_id;
+      const view = brandViews[id];
+      if (!view) return action("Preview Shop branding", () => run(async () => {
+        brandViews[id] = (await phaseOneApi.domainBranding(id)).data;
+      }), blocked.value);
+      const profile = view.profile;
+      return h("section", { class: "trading-stack" }, [
+        h("h4", "Shop branding"),
+        note("Only the Shop Owner can change branding."),
+        profile ? facts(Object.entries(profile).map(([key, value]) => [
+          managementLabel(key.toUpperCase()),
+          key.endsWith("_colour") && /^#[a-f0-9]{6}$/i.test(value)
+            ? h("span", [h("span", { style: { backgroundColor: value }, "aria-hidden": "true" }, "    "), " " + value]) : value,
+        ])) : note("No branding profile saved."),
+        ...view.assets.map(asset => h("p", { key: asset.public_id, class: "break-all" },
+          [managementLabel(asset.asset_type), Number(asset.is_active) ? "Active" : "Replaced",
+            asset.width_px + " × " + asset.height_px, asset.mime_type, asset.file_size_bytes + " bytes",
+            asset.deactivated_at || asset.activated_at, asset.public_id].join(" · "))),
+        domain.is_active && domain.verification_status === "VERIFIED" && domain.certificate_status === "ACTIVE" &&
+          /^[a-z0-9.-]+$/i.test(domain.hostname) && h("a", { href: "https://" + domain.hostname + "/", target: "_blank", rel: "noopener noreferrer" }, "Open Shop address"),
+        action("Close preview", () => { delete brandViews[id]; }, blocked.value),
+      ].filter(Boolean));
     }
     function adaptTenant(row) {
       const entitlement = row.entitlement || {};
@@ -298,17 +353,27 @@ export const AdminApp = {
       if (
         !(await confirmation.ask({
           title: "Change this web address?",
-          message: `${domain.hostname}: ${command === "tls" ? (ready ? "mark the secure connection ready" : "mark the secure connection failed") : command === "activate" ? "activate this address" : command === "deactivate" ? "stop using this address" : "make this the main address"}. Existing ownership and access rules still apply.`,
+          message: `${domain.hostname}: ${command === "tls" ? (ready ? "mark the secure connection ready" : "mark the secure connection failed" + (domain.is_active ? " and disable this address" : "") + (domain.is_primary ? ". Restore " + domain.fallback_hostname + " as the main address" : "")) : command === "activate" ? "activate this address" : command === "deactivate" ? "stop using this address" : "make this the main address"}. Existing ownership and access rules still apply.`,
           confirm: "Confirm address change",
           danger: command === "deactivate" || ready === false,
         }))
       )
         return;
       await run(async () => {
-        const body = { reason };
+        const body = { reason, review: domain.review, confirmed: true };
         if (ready !== undefined) body.ready = ready;
-        await phaseOneApi.domainAction(domain.public_id, command, body);
-        await loadDomains();
+        const number = domainPage.value.page;
+        try {
+          await phaseOneApi.domainAction(domain.public_id, command, body);
+        } catch (failure) {
+          await loadDomains(number).catch(() => {});
+          throw failure;
+        }
+        try {
+          await loadDomains(number);
+        } catch {
+          throw new Error("Address updated. Reload to see the saved settings.");
+        }
         domainReason[domain.public_id] = "";
       }, "Web address updated.");
     }
@@ -658,10 +723,19 @@ export const AdminApp = {
       );
     }
     function domainCard(domain) {
+      const verified = domain.verification_status === "VERIFIED";
+      const secure = domain.certificate_status === "ACTIVE";
+      const urgent = domain.is_primary && domain.domain_type === "CUSTOM" && !domain.fallback_hostname;
       return h("article", { class: "commercial-card", key: domain.public_id }, [
         h("h3", { class: "break-all" }, domain.hostname),
         h("p", domain.shop_name),
         facts([
+          ["Business", domain.business_name],
+          ["Tenant reference", domain.tenant_public_id],
+          ["Shop reference", domain.shop_public_id],
+          ["DNS record", domain.verification_reference],
+          ["Verified (UTC)", domain.verified_at],
+          ["Updated (UTC)", domain.updated_at],
           ["Address type", managementLabel(domain.domain_type)],
           ["Ownership", managementLabel(domain.verification_status)],
           [
@@ -677,6 +751,11 @@ export const AdminApp = {
                 : "Not active",
           ],
         ]),
+        urgent && note("No healthy platform fallback. Contact support immediately before recording a failure.", "warning"),
+        !verified && note(domain.needs_rotation ? "The Owner must replace the setup value." :
+          "Waiting for Owner DNS verification. Setup expires " + (domain.challenge_expires_at || "at an unknown time") + " UTC."),
+        verified && !secure && note("Check the certificate externally before confirming readiness."),
+        brandPreview(domain),
         field(
           `domain-reason-${domain.public_id}`,
           "Why are you changing this address?",
@@ -694,7 +773,7 @@ export const AdminApp = {
               action(
                 "Mark secure connection ready",
                 () => domainAction(domain, "tls", true),
-                blocked.value,
+                blocked.value || !verified || secure,
                 "btn-outline-primary",
                 { icon: "success" },
               ),
@@ -702,7 +781,7 @@ export const AdminApp = {
               action(
                 "Mark secure connection failed",
                 () => domainAction(domain, "tls", false),
-                blocked.value,
+                blocked.value || !verified || urgent || domain.certificate_status === "FAILED",
                 "btn-outline-danger",
                 { icon: "error" },
               ),
@@ -711,11 +790,11 @@ export const AdminApp = {
               action(
                 "Activate address",
                 () => domainAction(domain, "activate"),
-                blocked.value,
+                blocked.value || !verified || !secure,
                 "btn-primary",
                 { icon: "web-address" },
               ),
-            domain.is_active &&
+            domain.is_active && verified && secure &&
               !domain.is_primary &&
               action(
                 "Make main address",
@@ -1196,10 +1275,9 @@ export const AdminApp = {
                   !pageLoading.value &&
                   can("platform.domains") &&
                   h("div", { class: "trading-stack" }, [
-                    field("admin-search", "Find a web address", search.value, value => { search.value = value; }, { type: "search" }),
-                    action("Reload this section", () => confirmation.guard(() => loadPage(page.value)), blocked.value, "btn-outline-primary", { icon: "refresh" }),
-                    domains.value.filter(row => (row.hostname + " " + row.shop_name).toLowerCase().includes(search.value.toLowerCase())).map(domainCard),
-                    !error.value && !domains.value.length && h(UiEmptyState, { title: "No records to show", message: "Records will appear here when available." }),
+                    domainControls(),
+                    domains.value.map(domainCard),
+                    !busy.value && !error.value && !domains.value.length && h(UiEmptyState, { title: "No records to show", message: "Records will appear here when available." }),
                   ]),
                 page.value === "activity" &&
                   can("platform.audit") &&

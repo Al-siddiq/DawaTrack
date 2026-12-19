@@ -15,7 +15,7 @@ final class BrandResolver
     public function resolve(string $host): ?array
     {
         $host = strtolower(preg_replace('/:\d+$/', '', trim($host)) ?? '');
-        $domain = $this->database->table('shop_domains')->where(['hostname' => $host, 'is_active' => 1, 'verification_status' => 'VERIFIED'])->get()->getRowArray();
+        $domain = $this->database->table('shop_domains')->where(['hostname' => $host, 'is_active' => 1, 'verification_status' => 'VERIFIED', 'certificate_status' => 'ACTIVE'])->get()->getRowArray();
         if (! $domain) {
             return null;
         }

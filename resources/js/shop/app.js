@@ -286,14 +286,31 @@ export const ShopApp = {
             form.append('asset', image);
             try { await run(() => phaseOneApi.uploadAsset(form), 'Shop image updated.', loadBranding); } catch (_) {}
         }
-        async function requestDomain() {
+        async function issueChallenge(operation) {
+            delete dnsChallenge.dns_record_value;
             try {
-                const response = await run(() => phaseOneApi.requestDomain({ hostname: hostname.value }), 'Address setup details are ready. Copy the value below.', loadDomains);
-                Object.assign(dnsChallenge, response.data);
-            } catch (_) {}
+                await run(async () => {
+                    const response = await operation();
+                    Object.assign(dnsChallenge, response.data);
+                }, 'Copy the TXT value below. It is valid for 24 hours.', loadDomains);
+            } catch (_) {
+                await loadDomains().catch(() => {});
+            }
         }
-        async function rotateDomain(domain) { try { const response=await run(()=>phaseOneApi.rotateDomain(domain.public_id),'A new address setup value is ready. Copy it below.',loadDomains);Object.assign(dnsChallenge,response.data); } catch (_) {} }
-        async function verifyDomain(domain) { try { await run(()=>phaseOneApi.verifyDomain(domain.public_id),'Address ownership checked.',loadDomains); } catch (_) {} }
+        function requestDomain() {
+            return issueChallenge(() => phaseOneApi.requestDomain({ hostname: hostname.value }));
+        }
+        function rotateDomain(domain) {
+            return issueChallenge(() => phaseOneApi.rotateDomain(domain.public_id));
+        }
+        async function verifyDomain(domain) {
+            try {
+                await run(() => phaseOneApi.verifyDomain(domain.public_id), 'Address ownership checked.', loadDomains);
+                if (dnsChallenge.public_id === domain.public_id) delete dnsChallenge.dns_record_value;
+            } catch (_) {
+                await loadDomains().catch(() => {});
+            }
+        }
 
         async function loadPage(id) {
             if (!contextReady.value || !navigation.value.some(item => item.id === id)) return;
