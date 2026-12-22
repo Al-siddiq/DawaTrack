@@ -1,6 +1,6 @@
 # WP4 manual verification
 
-All cases are **not run**. Use disposable businesses A and B, authorised and restricted administrators, an Owner and Staff, controlled test domains and a test resolver. No production DNS or certificate changes. Review the [contract](WP4_Branding_Domain_Shop_Identity_Contract.md) before testing.
+All 16 cases completed by the Owner. See [Owner acceptance](../acceptance/2026-12-22-phase-09-wp4-owner-acceptance.md). For a repeat check: Use disposable businesses A and B, authorised and restricted administrators, an Owner and Staff, controlled test domains and a test resolver. No production DNS or certificate changes. Review the [contract](WP4_Branding_Domain_Shop_Identity_Contract.md) before testing.
 
 | Case | Exercise | Expected evidence |
 |---|---|---|
