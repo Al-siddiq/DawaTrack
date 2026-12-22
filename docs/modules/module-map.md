@@ -111,3 +111,7 @@ The Owner explicitly accepted protected reversal/correction and authorized WP4. 
 ## Phase 8 WP1 — Sales reports
 
 `Modules/Sales/Infrastructure/SalesReportQuery` owns the read-only Sales period definition, signed Sale/Return/compensation totals, Cash/Transfer payment mix, Sale-owned Credit changes, source-evidence consistency checks and permission-gated Gross Profit projection. It reads historical cost state through Inventory's existing `CommercialCostHistory` and `CostStateReconstructor`; Inventory remains the owner of Stock movement/cost evidence. `Api/SalesReportController` maps the GET transport only. The existing Shop Sales workspace owns the report/history presentation; `report.view`, `sale.view` and `sale.profit.view` remain independent authority checks. No new reporting module, table, migration, Audit writer or change publication is introduced. See [WP1 integration contract](../Phase-8/Phase_8_WP1_Integration_Contracts.md).
+
+## Phase 9 WP5
+
+PlatformAccessQuery composes a bounded administrative review. PlatformAccessReview resolves exactly one Shop, binds the displayed version and takes Tenant then Shop locks for commands. PlatformLifecycleService owns access transitions. DeviceService::platformRevoke owns administrative revocation without a Shop membership. DeviceQuery::scopedPage shares the safe projection with Owner history. AccessGate::lifecycleDenial protects Shop data routes. The context endpoint continues to return the access decision for the workspace. See the [WP5 contract](../Phase-9/WP5_Lifecycle_and_Device_Contract.md).

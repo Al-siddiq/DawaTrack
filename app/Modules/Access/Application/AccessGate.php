@@ -13,7 +13,8 @@ final class AccessGate
     {
     }
 
-    public function evaluate(int $tenantId, int $shopId, ?string $now = null): AccessDecision
+    /** A null result clears only the lifecycle check. Entitlements and grants still apply. */
+    public function lifecycleDenial(int $tenantId, int $shopId): ?AccessDecision
     {
         $tenant = $this->database->table('tenants')->select('status')->where('id', $tenantId)->get()->getRowArray();
         $shop = $this->database->table('shops')->select('status')->where(['id' => $shopId, 'tenant_id' => $tenantId])->get()->getRowArray();
@@ -25,6 +26,16 @@ final class AccessGate
         }
         if ($tenant['status'] !== 'ACTIVE') {
             return new AccessDecision('BLOCKED', 'Shop onboarding is not complete.');
+        }
+
+        return null;
+    }
+
+    public function evaluate(int $tenantId, int $shopId, ?string $now = null): AccessDecision
+    {
+        $denial = $this->lifecycleDenial($tenantId, $shopId);
+        if ($denial !== null) {
+            return $denial;
         }
 
         $now ??= \App\Support\UtcTimestamp::now();

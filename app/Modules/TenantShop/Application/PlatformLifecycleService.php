@@ -9,7 +9,6 @@ use App\Modules\Audit\Application\AuditService;
 use App\Modules\Audit\Domain\AuditActor;
 use App\Modules\Audit\Domain\AuditAppendCommand;
 use App\Modules\Audit\Domain\AuditCategory;
-use App\Support\SensitiveReason;
 use App\Support\UtcTimestamp;
 use App\Modules\Sync\Application\ChangeSequenceService;
 use App\Modules\Sync\Domain\ChangeCommand;
@@ -29,30 +28,18 @@ final class PlatformLifecycleService
         string $publicId,
         string $action,
         int $actor,
-        string $reason,
+        array $input,
     ): void {
-        $reason = SensitiveReason::require($reason);
+        $reason = PlatformAccessReview::reason($input);
 
-        $this->db
-            ->transException(true)
-            ->transBegin();
+        if ($this->db->transDepth !== 0 || !$this->db->transException(true)->transBegin()) {
+            throw new ApiException('REQUEST_FAILED', 'Could not start the access change.', 500);
+        }
 
         try {
-            $tenant = $this->db
-                ->query(
-                    'SELECT * FROM tenants WHERE public_id = ? FOR UPDATE',
-                    [$publicId],
-                )
-                ->getRowArray();
-
-            if ($tenant === null) {
-                throw new ApiException(
-                    'RESOURCE_NOT_FOUND',
-                    'Tenant not found.',
-                    404,
-                );
-            }
-
+            $review = PlatformAccessReview::read($this->db, $input['tenant_public_id'], true);
+            $review->check($input, $publicId);
+            $tenant = $review->tenant;
             $from = (string) $tenant['status'];
             $target = $this->tenantTarget(
                 $action,
@@ -126,30 +113,21 @@ final class PlatformLifecycleService
         string $publicId,
         string $action,
         int $actor,
-        string $reason,
+        array $input,
     ): void {
-        $reason = SensitiveReason::require($reason);
+        $reason = PlatformAccessReview::reason($input);
 
-        $this->db
-            ->transException(true)
-            ->transBegin();
+        if ($this->db->transDepth !== 0 || !$this->db->transException(true)->transBegin()) {
+            throw new ApiException('REQUEST_FAILED', 'Could not start the access change.', 500);
+        }
 
         try {
-            $shop = $this->db
-                ->query(
-                    'SELECT * FROM shops WHERE public_id = ? FOR UPDATE',
-                    [$publicId],
-                )
-                ->getRowArray();
-
-            if ($shop === null) {
-                throw new ApiException(
-                    'RESOURCE_NOT_FOUND',
-                    'Shop not found.',
-                    404,
-                );
+            $review = PlatformAccessReview::read($this->db, $input['tenant_public_id'], true);
+            $review->check($input, $publicId, true);
+            if (!in_array($review->tenant['status'], ['ACTIVE', 'SUSPENDED'], true)) {
+                throw new ApiException('CONFLICT', 'Shop access cannot change for this business.', 409);
             }
-
+            $shop = $review->shop;
             $from = (string) $shop['status'];
             $target = $this->shopTarget(
                 $action,
@@ -185,7 +163,7 @@ final class PlatformLifecycleService
             }
 
             $this->audit->append(new AuditAppendCommand(
-                actor: AuditActor::platformUser($actor, (int) $shop['tenant_id'], (int) $shop['id']),
+                actor: AuditActor::platformUser($actor, (int) $review->tenant['id'], (int) $shop['id']),
                 actionCode: 'shop.' . $action,
                 category: AuditCategory::TENANT,
                 resourceType: 'shop',
@@ -196,7 +174,7 @@ final class PlatformLifecycleService
                     'after' => $target,
                 ],
             ));
-            (new ChangeSequenceService($this->db, service('requestContext')))->publish([new ChangeCommand((int) $shop['tenant_id'], (int) $shop['id'], 'shop', $publicId, $target === 'ACTIVE' ? ChangeKind::UPSERT : ChangeKind::DEACTIVATE)]);
+            (new ChangeSequenceService($this->db, service('requestContext')))->publish([new ChangeCommand((int) $review->tenant['id'], (int) $shop['id'], 'shop', $publicId, $target === 'ACTIVE' ? ChangeKind::UPSERT : ChangeKind::DEACTIVATE)]);
 
             if (! $this->db->transCommit()) {
                 throw new ApiException(

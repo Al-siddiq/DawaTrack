@@ -246,6 +246,8 @@ $routes->post('platform/operations/tenants/(:segment)/owner/reassign', 'Api\\Pla
     $routes->get('platform/operations/tenants/(:segment)/subscriptions', 'Api\PlatformOperationsController::subscriptionState/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
     $routes->post('platform/operations/tenants/(:segment)/subscriptions/preview', 'Api\PlatformOperationsController::previewSubscription/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
     $routes->post('platform/operations/tenants/(:segment)/subscriptions', 'Api\PlatformOperationsController::subscription/$1', ['filter' => 'platformAdmin:platform.subscriptions']);
+    $routes->get('platform/operations/tenants/(:segment)/access', 'Api\PlatformOperationsController::accessReview/$1', ['filter' => 'platformAdmin:platform.tenants']);
+    $routes->post('platform/operations/tenants/(:segment)/devices/(:segment)/revoke', 'Api\PlatformOperationsController::revokeDevice/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->post('platform/operations/tenants/(:segment)/(:segment)', 'Api\PlatformOperationsController::tenantLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->post('platform/operations/shops/(:segment)/(:segment)', 'Api\PlatformOperationsController::shopLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->get('platform/audit-events', 'Api\AuditController::platformIndex', ['filter' => 'platformAdmin:platform.audit']);

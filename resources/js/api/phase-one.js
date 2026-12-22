@@ -68,6 +68,13 @@ export const phaseOneApi = {
         `/api/v1/platform/operations/tenants/${id}/subscriptions`,
         json('POST', values)
     ),
+    accessReview: (id, page, historyPage) => apiRequest(
+        `/api/v1/platform/operations/tenants/${encodeURIComponent(id)}/access?page=${page}&history_page=${historyPage}`
+    ),
+    revokeDevice: (id, device, values) => apiRequest(
+        `/api/v1/platform/operations/tenants/${encodeURIComponent(id)}/devices/${encodeURIComponent(device)}/revoke`,
+        json('POST', values)
+    ),
     tenantAction: (id, action, values) => apiRequest(
         `/api/v1/platform/operations/tenants/${id}/${action}`,
         json('POST', values)

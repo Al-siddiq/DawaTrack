@@ -42,6 +42,12 @@ final class AuthenticatedFilter implements FilterInterface
                 $context = \App\Modules\TenantShop\Infrastructure\ShopContext::resolve(
                     db_connect(), (int) auth()->id(), $request->getServer('HTTP_HOST') ?? '',
                 );
+                $access = (new \App\Modules\Access\Application\AccessGate(db_connect()))
+                    ->lifecycleDenial($context->tenantId, $context->shopId);
+                // The workspace refreshes its access banner and navigation through contextInfo.
+                if ($access !== null && rtrim($path, '/') !== '/api/v1/shop/context') {
+                    throw new \App\Exceptions\ApiException($access->mode, $access->message, 403);
+                }
                 (new \App\Modules\Reconciliation\Application\BlindReadPolicy(db_connect()))->assertSourceVisible($context, $path);
             } catch (\App\Exceptions\ApiException $exception) {
                 $response = Services::response()->setHeader('Cache-Control', 'no-store, private');

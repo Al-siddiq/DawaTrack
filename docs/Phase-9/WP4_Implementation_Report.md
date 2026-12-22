@@ -1,6 +1,6 @@
 # Phase 9 WP4 — Branding, Domain and Shop Identity Operations
 
-The Owner accepted WP3 after 15 successful scenarios. Merge #64 first. WP4 remains in draft pending [16 manual checks](WP4_Manual_Verification.md) and separate Owner acceptance.
+**Accepted and closed.** All 16 manual scenarios completed. See [Owner acceptance](../acceptance/2026-12-22-phase-09-wp4-owner-acceptance.md) and [verification guide](WP4_Manual_Verification.md).
 
 ## Changes
 

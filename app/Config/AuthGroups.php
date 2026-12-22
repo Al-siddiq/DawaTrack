@@ -80,7 +80,7 @@ class AuthGroups extends ShieldAuthGroups
         'platform.onboard'   => 'Can onboard a Tenant and its Primary Owner',
         'platform.domains'   => 'Can operate verified Shop domains and TLS readiness',
         'platform.subscriptions' => 'Can manage immutable Tenant entitlements',
-        'platform.tenants' => 'Can manage Tenant and Shop lifecycle state',
+        'platform.tenants' => 'Can manage Tenant and Shop access and revoke registered devices',
         'platform.audit' => 'Can view platform-wide Audit evidence',
         'platform.audit_support' => 'Can access explicitly scoped Tenant Audit for support',
         'admin.access'        => 'Can access the sites admin area',

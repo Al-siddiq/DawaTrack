@@ -1,6 +1,6 @@
 # Phase 9 WP4 — Branding, Domain and Shop Identity Operations
 
-**Implementation in review** for P9-12. The Owner accepted WP3 after all 15 scenarios passed and adopted the three WP4 decisions. See the [implementation report](WP4_Implementation_Report.md) and [verification guide](WP4_Manual_Verification.md).
+**Accepted and closed.** All 16 manual scenarios completed. See [Owner acceptance](../acceptance/2026-12-22-phase-09-wp4-owner-acceptance.md) and [verification guide](WP4_Manual_Verification.md).
 
 ## Pre-implementation review
 
