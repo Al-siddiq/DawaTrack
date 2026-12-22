@@ -1,6 +1,6 @@
-# WP5 manual verification — awaiting Owner review
+# WP5 manual verification — Owner accepted WP5
 
-All cases below are pending. Use disposable businesses A and B on a representative MySQL 8.4 test deployment. Include a platform address and a verified custom address, a plan with access and an expired plan, an authorised administrator, a restricted account, an Owner, Staff and two browsers. Use a separate disposable account for permanent closure. Never close a live business for testing.
+Individual manual outcomes were not supplied. Use disposable businesses A and B on a representative MySQL 8.4 test deployment. Include a platform address and a verified custom address, a plan with access and an expired plan, an authorised administrator, a restricted account, an Owner, Staff and two browsers. Use a separate disposable account for permanent closure. Never close a live business for testing.
 
 Open Platform Administration → Tenants → View Tenant details → Access and devices. For each case record the revision, actor, business/shop fixture, timestamp, actual result, redacted evidence reference and reviewer. Exclude private credentials and cookies.
 

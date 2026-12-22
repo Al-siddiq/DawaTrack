@@ -252,6 +252,7 @@ $routes->post('platform/operations/tenants/(:segment)/owner/reassign', 'Api\\Pla
     $routes->post('platform/operations/shops/(:segment)/(:segment)', 'Api\PlatformOperationsController::shopLifecycle/$1/$2', ['filter' => 'platformAdmin:platform.tenants']);
     $routes->get('platform/audit-events', 'Api\AuditController::platformIndex', ['filter' => 'platformAdmin:platform.audit']);
     $routes->get('platform/audit-events/(:segment)', 'Api\AuditController::platformDetail/$1', ['filter' => 'platformAdmin:platform.audit']);
+    $routes->post('platform/audit-events/support/exit', 'Api\AuditController::supportExit', ['filter' => 'platformAdmin:platform.audit_support']);
     $routes->post('platform/audit-events/support/query', 'Api\AuditController::supportQuery', ['filter' => 'platformAdmin:platform.audit_support']);
     $routes->post('platform/audit-events/support/events/(:segment)', 'Api\AuditController::supportDetail/$1', ['filter' => 'platformAdmin:platform.audit_support']);
 });

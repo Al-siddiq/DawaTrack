@@ -22,6 +22,13 @@ final class PlatformMfaService
     ) {
     }
 
+    public function expiresAt(int $userId): int
+    {
+        return $this->isRecent($userId)
+            ? (int) $this->session->get(self::VERIFIED_AT_KEY) + self::LIFETIME_SECONDS
+            : 0;
+    }
+
     public function isRecent(int $userId): bool
     {
         $verifiedAt = (int) $this->session->get(self::VERIFIED_AT_KEY);
@@ -38,6 +45,7 @@ final class PlatformMfaService
      */
     public function establish(int $userId): void
     {
+        $this->session->remove('platform_support_review');
         $this->session->set([
             self::VERIFIED_AT_KEY => time(),
             self::USER_ID_KEY => $userId,
@@ -48,7 +56,7 @@ final class PlatformMfaService
 
     public function clear(int $userId, string $reason): void
     {
-        $this->session->remove([self::VERIFIED_AT_KEY, self::USER_ID_KEY]);
+        $this->session->remove([self::VERIFIED_AT_KEY, self::USER_ID_KEY, 'platform_support_review']);
         $this->auditSafely('admin.mfa_cleared', $userId, $reason);
     }
 

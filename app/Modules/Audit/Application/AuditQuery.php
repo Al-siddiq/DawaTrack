@@ -27,6 +27,19 @@ final readonly class AuditQuery
     /** @param array<string,mixed> $input */
     public static function from(array $input): self
     {
+        $allowed = ['from', 'to', 'category', 'action', 'actor', 'resource_type', 'resource_public_id',
+            'correlation_id', 'cursor', 'page_size'];
+        if (array_diff(array_keys($input), $allowed)) {
+            throw new ApiException('AUDIT_FILTER_INVALID', 'Use only the listed activity filters.', 422);
+        }
+        foreach ($input as $key => $value) {
+            if ($key === 'page_size' && (is_int($value) || is_string($value)) && preg_match('/^[1-9][0-9]?$/D', (string) $value)) {
+                continue;
+            }
+            if ($key === 'page_size' || ($value !== null && !is_string($value))) {
+                throw new ApiException('AUDIT_FILTER_INVALID', 'Check the activity filters.', 422);
+            }
+        }
         $size = (int) ($input['page_size'] ?? 20);
         if ($size < 1 || $size > 50) {
             throw new ApiException('AUDIT_PAGE_INVALID', 'Choose an Audit page size from 1 to 50.', 422);
