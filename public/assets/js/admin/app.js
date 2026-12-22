@@ -34,7 +34,7 @@ export const AdminApp = {
     );
     const can = (permission) => presentation.permissions.includes(permission);
     const navigation = computed(() =>
-      adminPages.filter((item) => can(item.permission)),
+      adminPages.filter((item) => can(item.permission) || (item.id === "activity" && can("platform.audit_support"))),
     );
     const workspaceNavigation = useWorkspaceNavigation({
       items: navigation,
@@ -1187,11 +1187,12 @@ export const AdminApp = {
                     !busy.value && !error.value && !domains.value.length && h(UiEmptyState, { title: "No records to show", message: "Records will appear here when available." }),
                   ]),
                 page.value === "activity" &&
-                  can("platform.audit") &&
+                  (can("platform.audit") || can("platform.audit_support")) &&
                   h(AuditPanel, {
                     mode: "platform",
                     tenants: tenants.value,
                     canSupport: can("platform.audit_support"),
+                    canPlatform: can("platform.audit"),
                   }),
               ].filter(Boolean),
             ),

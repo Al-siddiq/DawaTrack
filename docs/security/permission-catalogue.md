@@ -109,3 +109,7 @@ Shop-side Device administration is current PRIMARY_OWNER-only under FULL locked 
 ## Phase 7 WP2 — Cash actions
 
 reconciliation.view gates all control reads/commands. Start adds start; count adds count; commit count+commit; review/explain review; finalize review+finalize; abort abort; note review+note. Exclusion additionally requires current PRIMARY_OWNER+exclude_device. ACK is narrow view+current active same-Shop Device proof with target-bound receipt, not Device administration or offline authority. Current active membership/FULL/grants rechecked under roots. Review values require committed counts/current review and no concurrent blind Cash count for that actor; predecessor details/notes cannot bypass. Source-status additionally rechecks owning source view grants and exposes no money. Staff grants are never expanded.
+
+## Phase 9 WP6 — support
+
+platform.audit permits Platform-only activity. platform.audit_support permits reasoned, temporary diagnostic review and exit. Both use the existing Platform group and recent MFA. The existing platform.access permission gates Admin shell and directory use. No support operation adds membership, impersonates an Owner or supplies a grant for any business operation. Reauthentication clears the prior review. See the [operations guide](../operations/phase-02-audit-access.md).

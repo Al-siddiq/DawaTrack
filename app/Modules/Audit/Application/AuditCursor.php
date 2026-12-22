@@ -27,7 +27,9 @@ final readonly class AuditCursor
         $encoded .= str_repeat('=', (4 - strlen($encoded) % 4) % 4);
         $decoded = base64_decode($encoded, true);
         $data = $decoded === false ? null : json_decode($decoded, true);
-        if (! is_array($data) || ! isset($data['occurred_at'], $data['public_id']) || ! Uuid::isV4((string) $data['public_id'])) {
+        if (!is_array($data) || !is_string($data['occurred_at'] ?? null)
+            || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/D', $data['occurred_at'])
+            || !is_string($data['public_id'] ?? null) || !Uuid::isV4($data['public_id'])) {
             throw new ApiException('AUDIT_PAGE_INVALID', 'The Audit page cursor is invalid or expired.', 422);
         }
 
