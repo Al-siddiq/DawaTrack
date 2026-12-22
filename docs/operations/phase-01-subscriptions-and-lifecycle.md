@@ -41,3 +41,11 @@ SHOW GRANTS FOR 'dawatrack_runtime'@'%';
 ```
 
 The runtime account still needs normal least-privilege rights on business tables. Privilege changes belong to deployment operations, not an application trigger or migration.
+
+## Phase 9 WP5 access review
+
+In Platform Administration, open Tenants, select View Tenant details, then Access and devices. Confirm the business and shop, read the current access and choose a change. Provide a reason without passwords or personal secrets. Review the effect before confirming. Closing a business is permanent. Stopping a shop is reversible while the business remains active or paused.
+
+A change applies to the next server access check on both hostnames. Existing identity sessions remain signed in. Access changes neither revoke a user's unrelated memberships nor erase an already displayed page. With no current plan, reopening both records restores view-only access. After a lost reply, reload, check history and verify current status before taking another action. A review conflict requires a fresh review. Never edit the database to reverse a closure.
+
+Deploy the matching backend and generated admin assets together. Older reason-only requests now receive 422. No new migration, seed or scheduled job is needed. See the [manual cases](../Phase-9/WP5_Manual_Verification.md).

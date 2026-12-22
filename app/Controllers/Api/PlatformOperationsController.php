@@ -12,6 +12,9 @@ use App\Modules\Platform\Application\PlatformDashboardQuery;
 use App\Modules\TenantShop\Application\PlatformLifecycleService;
 use App\Modules\Platform\Application\PlatformTenantDetailQuery;
 use App\Modules\Platform\Application\PlatformTenantDirectoryQuery;
+use App\Modules\Device\Application\DeviceService;
+use App\Modules\Platform\Application\PlatformAccessQuery;
+use App\Modules\Sales\Application\CommercialAccess;
 use Config\Services;
 use DomainException;
 use Throwable;
@@ -119,15 +122,44 @@ final class PlatformOperationsController extends BaseController
         )));
     }
 
+    public function accessReview(string $tenant)
+    {
+        return $this->run(fn () => $this->ok(
+            (new PlatformAccessQuery(db_connect()))->find($tenant, $this->request->getGet()),
+        ));
+    }
+
+    public function revokeDevice(string $tenant, string $device)
+    {
+        return $this->run(function () use ($tenant, $device) {
+            $db = db_connect();
+            $audit = Services::auditService();
+            $service = new DeviceService($db, new CommercialAccess($db, $audit), $audit, Services::changeSequenceService());
+            return $this->ok($service->platformRevoke($tenant, $device, (int) auth()->id(), $this->accessInput()));
+        });
+    }
+
+    private function accessInput(): array
+    {
+        try {
+            $input = $this->request->getJSON();
+        } catch (\CodeIgniter\HTTP\Exceptions\HTTPException) {
+            $input = null;
+        }
+        if (!is_object($input)) {
+            throw new ApiException('VALIDATION_FAILED', 'Submit the reviewed action as a JSON object.', 422);
+        }
+        return (array) $input;
+    }
+
     public function tenantLifecycle(string $tenant, string $action)
     {
         return $this->run(function () use ($tenant, $action) {
-            $input = $this->request->getJSON(true) ?? [];
             (new PlatformLifecycleService(db_connect(), Services::auditService()))->tenant(
                 $tenant,
                 $action,
                 (int) auth()->id(),
-                (string) ($input['reason'] ?? ''),
+                $this->accessInput(),
             );
             return $this->ok();
         });
@@ -136,12 +168,11 @@ final class PlatformOperationsController extends BaseController
     public function shopLifecycle(string $shop, string $action)
     {
         return $this->run(function () use ($shop, $action) {
-            $input = $this->request->getJSON(true) ?? [];
             (new PlatformLifecycleService(db_connect(), Services::auditService()))->shop(
                 $shop,
                 $action,
                 (int) auth()->id(),
-                (string) ($input['reason'] ?? ''),
+                $this->accessInput(),
             );
             return $this->ok();
         });
@@ -154,6 +185,7 @@ final class PlatformOperationsController extends BaseController
 
     private function run(callable $operation)
     {
+        $this->response->setHeader('Cache-Control', 'no-store, private');
         try {
             return $operation();
         } catch (ApiException $exception) {

@@ -11,11 +11,12 @@ use App\Modules\Device\Infrastructure\{DeviceQuery, DeviceSchema};
 use App\Modules\Sales\Application\CommercialAccess;
 use App\Modules\Sync\Application\ChangeSequenceService;
 use App\Modules\Sync\Domain\ChangeCommand;
+use App\Modules\TenantShop\Application\PlatformAccessReview;
 use App\Modules\TenantShop\Infrastructure\ShopContext;
 use App\Support\{SensitiveReason, UtcTimestamp};
 use CodeIgniter\Database\BaseConnection;
 
-/** Commands own one CommercialAccess transaction; Device locks precede Audit/publication. */
+/** Shop commands own one CommercialAccess transaction; Device locks precede Audit/publication. */
 final class DeviceService
 {
     public function __construct(
@@ -103,6 +104,56 @@ final class DeviceService
             ]);
             return ['device' => DeviceQuery::safe($this->locked($context, $id))];
         });
+    }
+
+    /** Platform authority has no Shop membership. Revocation remains possible during suspension. */
+    public function platformRevoke(string $tenant, string $id, int $actor, array $input): array
+    {
+        $id = DeviceInput::uuid($id);
+        $reason = PlatformAccessReview::reason($input, true);
+        (new DeviceSchema($this->database))->requireReady();
+        if ($this->database->transDepth !== 0 || !$this->database->transException(true)->transBegin()) {
+            throw new ApiException('REQUEST_FAILED', 'Could not start device revocation.', 500);
+        }
+        try {
+            $review = PlatformAccessReview::read($this->database, $tenant, true);
+            $review->check($input, $tenant);
+            $tid = (int) $review->tenant['id'];
+            $sid = (int) $review->shop['id'];
+            $row = $this->database->query(
+                'SELECT status, updated_at FROM registered_devices WHERE tenant_id=? AND shop_id=? AND public_id=? FOR UPDATE',
+                [$tid, $sid, $id],
+            )->getRowArray();
+            if (!$row) {
+                throw new ApiException('DEVICE_NOT_FOUND', 'Device not found for this shop.', 404);
+            }
+            if ($row['status'] !== 'ACTIVE' || $row['updated_at'] !== $input['expected_updated_at']) {
+                throw new ApiException('REVIEW_STALE', 'Device details changed. Reload and check again.', 409);
+            }
+            $now = UtcTimestamp::now();
+            $this->database->table('registered_devices')->where([
+                'tenant_id' => $tid, 'shop_id' => $sid, 'public_id' => $id,
+                'status' => 'ACTIVE', 'updated_at' => $row['updated_at'],
+            ])->update([
+                'status' => 'REVOKED', 'revoked_at' => $now, 'revoked_by_user_id' => $actor,
+                'revocation_reason' => $reason, 'updated_at' => $now,
+            ]);
+            if ($this->database->affectedRows() !== 1) {
+                throw new ApiException('REVIEW_STALE', 'Reload the device list and check again.', 409);
+            }
+            $this->audit->append(new AuditAppendCommand(
+                AuditActor::platformUser($actor, $tid, $sid), 'device.revoked', AuditCategory::SYNC,
+                'registered_device', $id, $reason, ['device_public_id' => $id],
+            ));
+            $this->changes->publish([new ChangeCommand($tid, $sid, 'registered_device', $id)]);
+            if (!$this->database->transCommit()) {
+                throw new ApiException('REQUEST_FAILED', 'Check the saved device status.', 500);
+            }
+            return ['public_id' => $id, 'status' => 'REVOKED', 'revoked_at' => $now];
+        } catch (\Throwable $exception) {
+            $this->database->transRollback();
+            throw $exception;
+        }
     }
 
     /** Explicit Owner recovery rotates proof; it never reactivates revoked or rebinds foreign Devices. */

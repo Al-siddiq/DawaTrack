@@ -445,7 +445,4 @@ Phase 9 may be marked complete only when:
 
 ## 10. Approval and execution boundary
 
-**Current state: DRAFT — awaiting Owner review and approval.**
-
-No Phase 9 implementation branch, migration, code change, permission change, production action or WP1 commencement is authorized by this plan. After approval, the next step is to complete the Phase 9 traceability/source-inventory artifacts and WP1 detailed contract, then stop for explicit authorization to begin WP1.
-
+**22 December 2026.** WP1–WP4 accepted. See WP4 [Owner acceptance](../acceptance/2026-12-22-phase-09-wp4-owner-acceptance.md). The Owner authorised WP5 implementation. WP5 manual verification and acceptance remain separate. WP6, WP7 and deployment are outside this authorisation.

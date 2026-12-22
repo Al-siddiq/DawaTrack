@@ -1,3 +1,4 @@
+import { PlatformAccessPanel } from "./platform-access-panel.js";
 import { WorkspaceShell } from "../components/ui/workspace-shell.js";
 import {
   UiAlert,
@@ -439,47 +440,6 @@ export const AdminApp = {
         error.value += " Check the plan history before trying again.";
       }
     }
-    async function lifecycle(tenant, type, command) {
-      if (!can("platform.tenants") || blocked.value) return;
-      const data = operationForm(tenant);
-      if (!data.reason.trim()) {
-        error.value = "Enter a reason before changing account access.";
-        return;
-      }
-      const descriptions = {
-        close:
-          "Close this business account permanently. Records stay, but shop access will be closed.",
-        suspend:
-          "Pause this business account. Shop access will be blocked until it is reopened.",
-        reactivate:
-          "Reopen access, subject to the current account and plan rules.",
-        deactivate: "Stop access to this shop. Its past records stay.",
-      };
-      if (
-        !(await confirmation.ask({
-          title: `Change access for ${tenant.shop_name}?`,
-          message: descriptions[command],
-          confirm:
-            command === "close"
-              ? "Close account permanently"
-              : "Confirm access change",
-          danger: ["close", "suspend", "deactivate"].includes(command),
-        }))
-      )
-        return;
-      await run(async () => {
-        if (type === "tenant")
-          await phaseOneApi.tenantAction(tenant.public_id, command, {
-            reason: data.reason,
-          });
-        else
-          await phaseOneApi.shopAction(tenant.shop_public_id, command, {
-            reason: data.reason,
-          });
-        await loadOperations();
-        data.reason = "";
-      }, "Account access updated.");
-    }
     function formField(object, key, label, options = {}) {
       return field(
         `admin-${object === form ? "onboard" : "operation"}-${key}`,
@@ -620,8 +580,7 @@ export const AdminApp = {
     }
     function tenantCard(tenant) {
       const subscription = tenant.subscription,
-        current = subscription.current_entitlement,
-        data = operationForm(tenant);
+        current = subscription.current_entitlement;
       return h(
         "article",
         { class: "commercial-card", key: tenant.public_id },
@@ -648,66 +607,6 @@ export const AdminApp = {
           action("View Tenant details", () => openTenantDetail(tenant), blocked.value),
           timeline(tenant),
           planForm(tenant),
-          page.value === "shops" &&
-            can("platform.tenants") &&
-            h(
-              UiAccordion,
-              {
-                title: "Manage account and shop access",
-                class: "trading-danger-zone",
-              },
-              {
-                default: () => [
-                  field(
-                    `lifecycle-${tenant.public_id}`,
-                    "Why are you changing access?",
-                    data.reason,
-                    set(data, "reason"),
-                    { required: true, maxlength: 500, disabled: blocked.value },
-                  ),
-                  h(
-                    "div",
-                    { class: "ui-actions" },
-                    [
-                      tenant.status === "ACTIVE" &&
-                        action(
-                          "Pause business account",
-                          () => lifecycle(tenant, "tenant", "suspend"),
-                          blocked.value,
-                          "btn-outline-danger",
-                          { icon: "cancel-record" },
-                        ),
-                      tenant.status === "SUSPENDED" &&
-                        action(
-                          "Reopen business account",
-                          () => lifecycle(tenant, "tenant", "reactivate"),
-                          blocked.value,
-                        ),
-                      tenant.status !== "CLOSED" &&
-                        action(
-                          "Close account permanently",
-                          () => lifecycle(tenant, "tenant", "close"),
-                          blocked.value,
-                          "btn-danger",
-                          { icon: "cancel-record" },
-                        ),
-                      tenant.shop_status === "ACTIVE"
-                        ? action(
-                            "Stop shop access",
-                            () => lifecycle(tenant, "shop", "deactivate"),
-                            blocked.value,
-                            "btn-outline-danger",
-                          )
-                        : action(
-                            "Reopen shop access",
-                            () => lifecycle(tenant, "shop", "reactivate"),
-                            blocked.value || tenant.status === "CLOSED",
-                          ),
-                    ].filter(Boolean),
-                  ),
-                ],
-              },
-            ),
           h(
             UiAccordion,
             { title: "Reference details" },
@@ -950,7 +849,7 @@ export const AdminApp = {
       const tenant = data.tenant, shop = data.shop, entitlement = data.entitlements;
       const periodText = period => period ? ((period.plan_name || period.plan_code) + " · " + period.starts_at + " → " + period.ends_at + " UTC") : "None";
       return h("article", { class: "commercial-card admin-tenant-detail" }, [
-        action("Back to Tenants", () => { tenantDetail.value = null; }, blocked.value, "btn-outline-primary"),
+        action("Back to Tenants", () => { tenantDetail.value = null; loadDirectory(directoryPagination.value.page || 1); }, blocked.value, "btn-outline-primary"),
         h("h2", tenant.business_name),
         facts([
           ["Tenant status", managementLabel(tenant.status)],
@@ -962,6 +861,14 @@ export const AdminApp = {
           ["Primary Owner membership", managementLabel(data.primary_owner.membership_status)],
           ["Active Staff", data.active_staff_count],
         ]),
+        shop && can("platform.tenants") && h(PlatformAccessPanel, {
+          key: tenant.public_id, tenant, shop, disabled: blocked.value,
+          confirmAction: options => confirmation.ask(options),
+          refreshDetail: async () => {
+            const result = await phaseOneApi.platformTenant(tenant.public_id);
+            if (tenantDetail.value === data) tenantDetail.value = result.data;
+          },
+        }),
         h("h3", "Primary Owner"),
         facts([
           ["Owner name", data.primary_owner.owner_name || "Not recorded"],

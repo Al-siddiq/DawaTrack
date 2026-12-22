@@ -13,7 +13,7 @@ The Owner interface obtains the catalogue, active grants and complete grant/revo
 | Permission | Scope |
 |---|---|
 | `platform.subscriptions` | Create immutable paid/renewal/transition/Trial-extension entitlement evidence and events |
-| `platform.tenants` | Suspend/reactivate/close Tenants and deactivate/reactivate Shops |
+| `platform.tenants` | Suspend/reactivate/close Tenants and deactivate/reactivate Shops, inspect access history and registered devices, revoke an active device with a reason |
 
 Both permissions are assigned only to `platform_admin`; their routes also require recent MFA. They do not establish Tenant membership or impersonation.
 
@@ -103,7 +103,7 @@ financial.reverse authorizes a standalone reversal and is required for every cor
 
 ## Phase 7 WP1
 
-Device administration is current PRIMARY_OWNER-only under FULL locked authority; active Staff can read/validate own cookie-proven installation only. No Device credential supplies membership/grants. New independent reconciliation.start/commit/abort/exclude_device/note join existing view/count/review/finalize/adjust; reserved for later standard commands, no Staff grants auto-expanded. Shop context exposes view_devices for own status and manage_devices for Owner presentation; server authority always rechecks. Existing scope writers recheck locked entitlement/membership/grants. Standard COUNTING blind-read foundation is server-enforced, OPENING exception retained. Device actions share a20/minute identity bucket.
+Shop-side Device administration is current PRIMARY_OWNER-only under FULL locked authority; active Staff can read/validate own cookie-proven installation only. No Device credential supplies membership/grants. New independent reconciliation.start/commit/abort/exclude_device/note join existing view/count/review/finalize/adjust; reserved for later standard commands, no Staff grants auto-expanded. Shop context exposes view_devices for own status and manage_devices for Owner presentation; server authority always rechecks. Existing scope writers recheck locked entitlement/membership/grants. Standard COUNTING blind-read foundation is server-enforced, OPENING exception retained. Device actions share a20/minute identity bucket.
 
 
 ## Phase 7 WP2 — Cash actions

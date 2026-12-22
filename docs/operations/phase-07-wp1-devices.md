@@ -13,3 +13,9 @@ Cookie production requirements: HTTPS, host-only __Host-dt_device, Path=/, Secur
 Rollback: stop Device administration/validation, preserve credential/Audit/Device history and in-flight outcomes, restore complete compatible prior code/assets only after reviewing FK/schema compatibility. Never drop populated Device table/Audit FK or delete evidence. Existing financial writers and controls must retain appropriate safe protection; prefer a reviewed forward fix. No standard reconciliation, PIN, provision, outbox, Device pull/receipt/cursor transport or offline finalization exists here.
 
 Support record: exact commit/inventory, migration status/versions, origin/Shop, user role/grants, public Device UUID, request correlation and sanitized observations. Never include secret/verifier/cookie values or full bodies. Escalate inconsistent proof/scope/Audit/unknown outcomes to Owner and maintainer. Timing/baseline/cutoff locks and relevant-device evidence contracts are in WP1 integration documentation; do not execute WP2 manually as an operational workaround.
+
+## Platform access in Phase 9 WP5
+
+An administrator with platform.tenants and recent MFA can inspect a selected business's registered devices and revoke an ACTIVE registration with a reason. This separate Platform operation remains available during suspension. It does not grant enrolment, recovery, permission to confirm checks, or Owner authority. Revocation preserves the row and previous check decisions. A browser may still identify its revoked record, but the old proof cannot validate as active or acknowledge a check. Users remain signed in. After uncertain delivery, reload the device list and verify its status and reason. Do not repeat blindly.
+
+Only the current generation, time of the latest scoped server change and cumulative past acknowledgement/exclusion counts are shown. No device delivery, pending operation count or offline health can be inferred.

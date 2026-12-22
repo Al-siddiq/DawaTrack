@@ -7,7 +7,7 @@ for (const module of ['admin/app.js', 'api/phase-one.js', 'components/owner-pane
     assert.equal(read('resources/js/' + module), read('public/assets/js/' + module));
 }
 const admin = read('resources/js/admin/app.js');
-const methods = admin.slice(admin.indexOf('function accessText('), admin.indexOf('async function lifecycle('));
+const methods = admin.slice(admin.indexOf('function accessText('), admin.indexOf('function formField('));
 assert.ok(methods.includes('async function subscriptionAction('));
 const calls = [];
 const form = { operation: 'UPGRADE', plan_code: 'GROWTH', start_mode: 'NOW', reason: 'Requested by Owner' };

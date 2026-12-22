@@ -33,9 +33,16 @@ final class DeviceQuery
     public function history(ShopContext $context, int $page, int $perPage): array
     {
         $this->requireRead($context, true);
-        $where = ['tenant_id' => $context->tenantId, 'shop_id' => $context->shopId];
+        return $this->scopedPage($context->tenantId, $context->shopId, $page, $perPage);
+    }
+
+    /** Caller establishes Platform or Owner authority and checks schema before reading. */
+    public function scopedPage(int $tenantId, int $shopId, int $page, int $perPage = 20): array
+    {
+        $where = ['tenant_id' => $tenantId, 'shop_id' => $shopId];
         $total = $this->database->table('registered_devices')->where($where)->countAllResults();
         $rows = $this->database->table('registered_devices')->where($where)
+            ->select('public_id, display_name, status, registered_at, last_seen_at, last_validated_at, revoked_at, revocation_reason, updated_at')
             ->orderBy('registered_at', 'DESC')->orderBy('id', 'DESC')->get($perPage, ($page - 1) * $perPage)->getResultArray();
         return ['devices' => array_map(self::safe(...), $rows), 'pagination' => [
             'page' => $page, 'per_page' => $perPage, 'total' => $total, 'total_pages' => (int) ceil($total / $perPage),
