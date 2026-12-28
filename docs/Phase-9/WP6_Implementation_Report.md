@@ -14,3 +14,5 @@ The Admin Activity workspace separates Platform records and explicit Shop invest
 ## Remaining verification
 
 Live Shield/MFA, CSRF, rate limits, browser sessions, filesystem permissions, MySQL plans and manual acceptance remain open. Closing a browser tab cannot guarantee delivery of exit. Use explicit exit and confirm it before leaving. The server enforces the original deadline regardless of client connectivity. No production changes, migration, new permission or WP7 work.
+
+Update on 28 December 2026. See [Owner acceptance](../acceptance/2026-12-28-phase-09-wp6-owner-acceptance.md). The earlier limitations describe engineering checks at delivery.

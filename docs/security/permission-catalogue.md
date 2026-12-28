@@ -113,3 +113,7 @@ reconciliation.view gates all control reads/commands. Start adds start; count ad
 ## Phase 9 WP6 — support
 
 platform.audit permits Platform-only activity. platform.audit_support permits reasoned, temporary diagnostic review and exit. Both use the existing Platform group and recent MFA. The existing platform.access permission gates Admin shell and directory use. No support operation adds membership, impersonates an Owner or supplies a grant for any business operation. Reauthentication clears the prior review. See the [operations guide](../operations/phase-02-audit-access.md).
+
+## Phase 9 integration update — 28 December 2026
+
+WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [open closure register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

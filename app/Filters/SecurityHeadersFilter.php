@@ -76,6 +76,7 @@ final class SecurityHeadersFilter implements FilterInterface
             || $path === '/auth'
             || str_starts_with($path, '/auth/')
             || str_starts_with($path, '/platform-admin')
+            || str_starts_with($path, '/api/v1/platform/')
         ) {
             $response->setHeader(
                 'Cache-Control',

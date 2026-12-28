@@ -1034,3 +1034,7 @@ The roadmap preserves the approved stack and schema, complete white-label/custom
 * **Idempotency:** Before Phase 10, duplicate safety is domain-specific and schema-backed; no generic persistence/replay store is invented. Phase 10 `sync_receipts` supplies durable synchronized-operation replay.
 * **Scheduled work:** All Phase 1 periodic work uses scheduler/cron → CodeIgniter CLI/Spark command → owning Business Service; no queue or messaging infrastructure is implied.
 * **Phase integrity and production goal:** No completed feature relies on a later table/service/control, and Phase 13 still ends with a secure, recoverable, responsive, offline-capable production system ready for real pilot Shops.
+
+## Phase 9 integration update — 28 December 2026
+
+WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](Phase-9/WP7_Operations.md) and [open closure register](Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

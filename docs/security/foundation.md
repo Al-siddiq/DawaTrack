@@ -25,3 +25,7 @@ Shield Email2FA verify establishes recent Admin MFA only after successful action
 ## Phase 7 WP3 integration
 
 Stock/Full now share Cash lifecycle/authority/readiness with server-bound scopes and blind DTOs. Inventory owns reviewed one-effect Stock delta against the current position; late source Audit and control refresh publish in the source transaction. Existing Cash API/recovery markers remain compatible. See the [complete WP3 contract](../Phase-7/Phase_7_WP3_Integration_Contracts.md), [native guide](../manual-verification-phase-07-wp3.md) and [operations](../operations/phase-07-wp3-stock-full.md). Native verification remains open.
+
+## Phase 9 integration update — 28 December 2026
+
+WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [open closure register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

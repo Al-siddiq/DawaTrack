@@ -119,3 +119,7 @@ PlatformAccessQuery composes a bounded administrative review. PlatformAccessRevi
 ## Phase 9 WP6
 
 AuditController separates normal reads, explicit support selection, continuation, detail and exit. SupportAuditAccessService owns the committed entry and expiring binding. PlatformMfaService supplies the deadline. AuditQueryService applies scope to lists, cursors, causes and related events and limits the Admin projection before mapping. AuditPanel owns the visible review, countdown, cleanup and drill-down. See the [WP6 contract](../Phase-9/WP6_Support_Context_and_Platform_Audit_Contract.md).
+
+## Phase 9 integration update — 28 December 2026
+
+WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [open closure register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.
