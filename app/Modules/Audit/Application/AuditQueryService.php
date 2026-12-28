@@ -37,17 +37,17 @@ final class AuditQueryService
 
     public function supportPage(int $tenantId, int $shopId, AuditQuery $query): AuditPage
     {
-        return $this->page($query, $tenantId, $shopId, false);
+        return $this->page($query, $tenantId, $shopId, false, true);
     }
 
     public function supportDetail(int $tenantId, int $shopId, string $publicId): array
     {
-        return $this->detail($publicId, $tenantId, $shopId, false);
+        return $this->detail($publicId, $tenantId, $shopId, false, true);
     }
 
-    private function page(AuditQuery $query, ?int $tenantId, ?int $shopId, bool $platformOnly): AuditPage
+    private function page(AuditQuery $query, ?int $tenantId, ?int $shopId, bool $platformOnly, bool $support = false): AuditPage
     {
-        $builder = $this->baseBuilder();
+        $builder = $this->baseBuilder($support || $platformOnly);
         $this->applyScope($builder, $tenantId, $shopId, $platformOnly);
         $this->applyFilters($builder, $query);
         if ($query->cursor !== null) {
@@ -85,9 +85,12 @@ final class AuditQueryService
         return new AuditPage($events, $next);
     }
 
-    private function detail(string $publicId, ?int $tenantId, ?int $shopId, bool $platformOnly): array
+    private function detail(string $publicId, ?int $tenantId, ?int $shopId, bool $platformOnly, bool $support = false): array
     {
-        $builder = $this->baseBuilder()->where('a.public_id', strtolower($publicId));
+        if (!\App\Support\Uuid::isV4(strtolower($publicId)) || strlen($publicId) !== 36) {
+            throw new ApiException('AUDIT_EVENT_NOT_FOUND', 'The Audit event was not found.', 404);
+        }
+        $builder = $this->baseBuilder($support || $platformOnly)->where('a.public_id', strtolower($publicId));
         $this->applyScope($builder, $tenantId, $shopId, $platformOnly);
         $row = $builder->get()->getRowArray();
         if ($row === null) {
@@ -107,13 +110,20 @@ final class AuditQueryService
         return $detail;
     }
 
-    private function baseBuilder(): BaseBuilder
+    private function baseBuilder(bool $diagnostic): BaseBuilder
     {
+        // Never fetch free text, private snapshots or security fields for an Admin audit read.
+        $columns = $diagnostic
+            ? 'a.id,a.public_id,a.tenant_id,a.shop_id,a.actor_type,a.actor_membership_id,a.action_code,a.category,
+               a.resource_type,a.resource_public_id,a.correlation_id,a.occurred_at,a.created_at,a.caused_by_audit_event_id'
+            : 'a.*';
         return $this->database->table('audit_events a')
-            ->select('a.*, u.username AS actor_name, m.role AS actor_role, cause.public_id AS caused_by_public_id')
+            ->select($columns . ', u.username AS actor_name, m.role AS actor_role, cause.public_id AS caused_by_public_id')
             ->join('users u', 'u.id = a.actor_user_id', 'left')
             ->join('tenant_memberships m', 'm.id = a.actor_membership_id AND m.tenant_id = a.tenant_id', 'left')
-            ->join('audit_events cause', 'cause.id = a.caused_by_audit_event_id', 'left');
+            ->join('audit_events cause', 'cause.id = a.caused_by_audit_event_id
+                AND (cause.tenant_id = a.tenant_id OR (cause.tenant_id IS NULL AND a.tenant_id IS NULL))
+                AND (cause.shop_id = a.shop_id OR cause.shop_id IS NULL)', 'left', false);
     }
 
     private function applyScope(
@@ -124,7 +134,7 @@ final class AuditQueryService
         string $alias = 'a.',
     ): void {
         if ($platformOnly) {
-            $builder->where($alias . 'tenant_id', null);
+            $builder->where($alias . 'tenant_id', null)->where($alias . 'shop_id', null);
 
             return;
         }
@@ -159,6 +169,10 @@ final class AuditQueryService
     private function present(array $row, bool $detail): array
     {
         $safe = $this->mapper->toSafeArray($this->mapper->fromRow($row));
+        if (!array_key_exists('change_metadata', $row)) {
+            unset($safe['change_metadata'], $safe['reason'], $safe['operation_id']);
+            $safe['scope'] = $row['tenant_id'] === null ? 'PLATFORM' : ($row['shop_id'] === null ? 'TENANT' : 'SHOP');
+        }
         $safe['actor'] = [
             'type' => $row['actor_type'],
             'name' => $row['actor_name'] ?: ($row['actor_type'] === 'SYSTEM' ? 'DawaTrack system' : 'Platform Administrator'),

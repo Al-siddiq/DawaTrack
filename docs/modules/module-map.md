@@ -115,3 +115,7 @@ The Owner explicitly accepted protected reversal/correction and authorized WP4. 
 ## Phase 9 WP5
 
 PlatformAccessQuery composes a bounded administrative review. PlatformAccessReview resolves exactly one Shop, binds the displayed version and takes Tenant then Shop locks for commands. PlatformLifecycleService owns access transitions. DeviceService::platformRevoke owns administrative revocation without a Shop membership. DeviceQuery::scopedPage shares the safe projection with Owner history. AccessGate::lifecycleDenial protects Shop data routes. The context endpoint continues to return the access decision for the workspace. See the [WP5 contract](../Phase-9/WP5_Lifecycle_and_Device_Contract.md).
+
+## Phase 9 WP6
+
+AuditController separates normal reads, explicit support selection, continuation, detail and exit. SupportAuditAccessService owns the committed entry and expiring binding. PlatformMfaService supplies the deadline. AuditQueryService applies scope to lists, cursors, causes and related events and limits the Admin projection before mapping. AuditPanel owns the visible review, countdown, cleanup and drill-down. See the [WP6 contract](../Phase-9/WP6_Support_Context_and_Platform_Audit_Contract.md).

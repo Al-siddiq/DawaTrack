@@ -17,6 +17,7 @@ export const AuditPanel = {
   props: {
     mode: { type: String, required: true },
     tenants: { type: Array, default: () => [] },
+    canPlatform: { type: Boolean, default: true },
     canSupport: { type: Boolean, default: false },
   },
   setup(props) {
@@ -51,7 +52,83 @@ export const AuditPanel = {
     let generation = 0,
       supportSearchGeneration = 0,
       alive = true;
+    const seconds = ref(0);
+    let deadline = 0, timer, pendingExit = "";
+    const resetFilters = () => Object.keys(filters).forEach(key => { filters[key] = ""; });
+
+    function clearReview() {
+      generation++;
+      supportSearchGeneration++;
+      clearInterval(timer);
+      seconds.value = deadline = 0;
+      events.value = [];
+      selected.value = nextCursor.value = null;
+      loading.value = supportSearchLoading.value = false;
+      supportTenants.value = [];
+      supportSearch.value = "";
+      resetFilters();
+      Object.keys(support).forEach(key => { support[key] = ""; });
+    }
+
+    function expire() {
+      clearReview();
+      error.value = "Support access ended. Choose a shop and confirm a new review if needed.";
+    }
+
+    function tick() {
+      if (!deadline) return;
+      seconds.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (!seconds.value) expire();
+    }
+
+    // Subtract request time. A later response must never extend the original deadline.
+    function bind(scope, started) {
+      if (scope.tenant_public_id !== support.tenant_public_id || scope.shop_public_id !== support.shop_public_id ||
+          (support.access_id && scope.access_id !== support.access_id) || scope.purpose !== "AUDIT_DIAGNOSTIC_READ" ||
+          !scope.access_id || !Number.isFinite(scope.remaining_seconds) || scope.remaining_seconds <= 0) {
+        expire();
+        return false;
+      }
+      Object.assign(support, scope);
+      deadline = Math.min(deadline || Infinity, started + scope.remaining_seconds * 1000);
+      clearInterval(timer);
+      timer = setInterval(tick, 1000);
+      tick();
+      return !!support.access_id;
+    }
+
+    async function exitSupport() {
+      const id = pendingExit || support.access_id;
+      clearReview();
+      const request = generation;
+      loading.value = true;
+      error.value = "";
+      try {
+        if (id) await phaseOneApi.exitSupport(id);
+        if (!alive || request !== generation) return;
+        pendingExit = "";
+        loading.value = false;
+        changeView(!props.canPlatform);
+      } catch {
+        if (!alive || request !== generation) return;
+        pendingExit = id;
+        loading.value = false;
+        error.value = "Records cleared. The server did not confirm exit. Retry exit or sign out.";
+      }
+    }
+
+    function leavePage() {
+      const id = pendingExit || support.access_id;
+      if (id) {
+        clearReview();
+        phaseOneApi.exitSupport(id).catch(() => {});
+      }
+    }
     onUnmounted(() => {
+      window.removeEventListener("pagehide", leavePage);
+      document.removeEventListener("visibilitychange", tick);
+      leavePage();
+      clearInterval(timer);
       alive = false;
       generation++;
       supportSearchGeneration++;
@@ -91,11 +168,17 @@ export const AuditPanel = {
         if (alive && request === supportSearchGeneration) supportSearchLoading.value = false;
       }
     }
-    onMounted(() => load());
+    onMounted(() => {
+      window.addEventListener("pagehide", leavePage);
+      document.addEventListener("visibilitychange", tick);
+      if (props.mode === "platform" && !props.canPlatform) changeView(true);
+      else load();
+    });
     const authorized = () =>
       props.mode === "owner" || view.value === "normal" || !!support.access_id;
     async function load(reset = true) {
-      if (loading.value) return;
+      if (loading.value || pendingExit) return;
+      if (deadline && Date.now() >= deadline) return expire();
       if (
         props.mode === "platform" &&
         view.value === "support" &&
@@ -105,6 +188,8 @@ export const AuditPanel = {
           "Your Admin access does not include shop support activity.";
         return;
       }
+      tick();
+      const started = Date.now();
       const request = ++generation;
       loading.value = true;
       error.value = "";
@@ -126,8 +211,12 @@ export const AuditPanel = {
                 filters: { ...filters },
               };
           response = await phaseOneApi.supportAudit(payload);
-          if (!alive || request !== generation) return;
-          Object.assign(support, response.data.support);
+          if (!alive || request !== generation) {
+            if (!payload.access_id && response.data.support?.access_id)
+              phaseOneApi.exitSupport(response.data.support.access_id).catch(() => {});
+            return;
+          }
+          if (!bind(response.data.support, started)) return;
         } else {
           const params = new URLSearchParams(
             Object.entries(filters).filter(([, value]) => value),
@@ -147,13 +236,20 @@ export const AuditPanel = {
         nextCursor.value = response.data.next_cursor;
         selected.value = null;
       } catch (failure) {
-        if (alive && request === generation) error.value = message(failure);
+        if (alive && request === generation) {
+          if (view.value === "support" && [401, 403].includes(failure.status)) clearReview();
+          selected.value = null;
+          error.value = message(failure);
+        }
       } finally {
         if (alive && request === generation) loading.value = false;
       }
     }
     async function openDetail(event) {
-      if (loading.value) return;
+      if (loading.value || !authorized()) return;
+      if (deadline && Date.now() >= deadline) return expire();
+      tick();
+      const started = Date.now();
       const request = ++generation;
       loading.value = true;
       error.value = "";
@@ -166,36 +262,48 @@ export const AuditPanel = {
                   access_id: support.access_id,
                 })
               : await phaseOneApi.platformAuditDetail(event.public_id);
-        if (alive && request === generation)
-          selected.value = response.data.event || response.data;
+        if (!alive || request !== generation) return;
+        if (view.value === "support" && !bind(response.data.support, started)) return;
+        selected.value = response.data.event || response.data;
       } catch (failure) {
-        if (alive && request === generation) error.value = message(failure);
+        if (alive && request === generation) {
+          if (view.value === "support" && [401, 403].includes(failure.status)) clearReview();
+          selected.value = null;
+          error.value = message(failure);
+        }
       } finally {
         if (alive && request === generation) loading.value = false;
       }
     }
     function changeView(supportMode) {
-      if (loading.value || (supportMode && !props.canSupport)) return;
-      generation++;
+      if (loading.value || pendingExit || support.access_id || (supportMode ? !props.canSupport : !props.canPlatform)) return;
+      clearReview();
       view.value = supportMode ? "support" : "normal";
-      events.value = [];
-      selected.value = null;
-      nextCursor.value = null;
       error.value = "";
-      Object.assign(support, {
-        tenant_public_id: "",
-        shop_public_id: "",
-        reason: "",
-        access_id: "",
-        tenant_name: "",
-        shop_name: "",
-      });
       if (supportMode) {
         supportSearch.value = "";
         searchSupportTenants(1);
         nextTick(() => document.getElementById("support-shop-search")?.focus());
       } else load();
     }
+    function drill(key, value) {
+      if (!value || loading.value || !authorized()) return;
+      selected.value = null;
+      resetFilters();
+      filters[key] = value;
+      load();
+    }
+
+    function banner() {
+      return h("aside", { class: "sticky-top bg-body border border-warning rounded p-2 text-break", "aria-label": "Support review" }, [
+        h("strong", "Read-only support · " + support.tenant_name + " · " + support.shop_name),
+        h("div", support.operator + " · Activity diagnosis · " + support.shop_public_id),
+        h("div", "Ends " + support.expires_at + " · " + Math.floor(seconds.value / 60) + ":" +
+          String(seconds.value % 60).padStart(2, "0") + " remaining"),
+        action("Exit support", exitSupport, false, "btn-outline-danger"),
+      ]);
+    }
+
     function filterForm() {
       if (!authorized()) return null;
       return h(
@@ -223,6 +331,7 @@ export const AuditPanel = {
               label,
               filters[key],
               (value) => {
+                nextCursor.value = null;
                 filters[key] = key === "category" ? value.toUpperCase() : value;
               },
               { type: type || "text", disabled: loading.value },
@@ -255,10 +364,13 @@ export const AuditPanel = {
         },
         [
           h("h2", props.mode === "owner" ? "Shop activity" : "Admin activity"),
-          h("p", "See who changed a record, when it happened and why."),
-          props.mode === "platform" &&
+          h("p", props.mode === "owner" ? "See who changed a record, when it happened and why." :
+            view.value === "normal" ? "Platform records only. Select support to investigate one shop." :
+            "Activity diagnosis only. You cannot change shop records here."),
+          pendingExit && action("Retry exit", exitSupport, loading.value),
+          props.mode === "platform" && !support.access_id && !pendingExit &&
             h("div", { class: "ui-actions" }, [
-              action("Admin activity", () => changeView(false), loading.value),
+              props.canPlatform && action("Admin activity", () => changeView(false), loading.value),
               props.canSupport &&
                 action(
                   "View a shop’s activity for support",
@@ -270,7 +382,7 @@ export const AuditPanel = {
             ]),
           props.mode === "platform" &&
             view.value === "support" &&
-            !support.access_id &&
+            !support.access_id && !pendingExit &&
             props.canSupport &&
             h(
               "form",
@@ -283,7 +395,7 @@ export const AuditPanel = {
               },
               [
                 note(
-                  "Choose one shop and enter why support access is needed. This does not sign you in as the shop owner.",
+                  "Choose one shop and explain why. Access lasts up to 15 minutes and ends when your verification expires. Leave out private details and passwords.",
                 ),
                 field(
                   "support-shop-search",
@@ -352,17 +464,12 @@ export const AuditPanel = {
                     disabled: loading.value,
                   },
                 ),
-                submit("Confirm support access", loading.value || supportSearchLoading.value, {
+                submit("Confirm support access", loading.value || supportSearchLoading.value || !support.reason.trim() || !support.shop_public_id, {
                   loading: loading.value,
                 }),
               ],
             ),
-          view.value === "support" &&
-            support.access_id &&
-            note(
-              `Support activity for ${support.tenant_name} · ${support.shop_name}. Reason: ${support.reason}. You are still using your Admin account.`,
-              "warning",
-            ),
+          support.access_id && banner(),
           filterForm(),
           error.value && note(error.value, "error"),
           loading.value && h(UiLoading, { label: "Loading activity…" }),
@@ -421,7 +528,9 @@ export const AuditPanel = {
                 const event = selected.value;
                 if (!event) return [];
                 return [
+                  support.access_id && banner(),
                   facts([
+                    ...(event.scope ? [["Scope", managementLabel(event.scope)]] : []),
                     ["Action", readable(event.action_code)],
                     ["Group", readable(event.category)],
                     ["Person", event.actor?.name || "Not shown"],
@@ -437,7 +546,7 @@ export const AuditPanel = {
                     ],
                     ["Happened at", event.occurred_at],
                     ["Saved at", event.created_at],
-                    ["Reason", event.reason || "Not provided"],
+                    ...(props.mode === "owner" ? [["Reason", event.reason || "Not provided"]] : []),
                   ]),
                   h(
                     UiAccordion,
@@ -458,6 +567,11 @@ export const AuditPanel = {
                       ],
                     },
                   ),
+                  props.mode === "platform" && h("div", { class: "ui-actions" }, [
+                    event.correlation_id && action("Find this request", () => drill("correlation_id", event.correlation_id), loading.value),
+                    event.resource_public_id && action("Find this record", () => drill("resource_public_id", event.resource_public_id), loading.value),
+                    event.actor_type === "USER" && event.actor?.name && action("Find this person", () => drill("actor", event.actor.name), loading.value),
+                  ]),
                   h("h3", "Related activity"),
                   event.related_events?.length
                     ? h(
@@ -466,7 +580,8 @@ export const AuditPanel = {
                           h(
                             "li",
                             { key: row.public_id || row.occurred_at },
-                            `${readable(row.action_code)} · ${row.occurred_at}`,
+                            props.mode === "platform" ? [action(readable(row.action_code) + " · " + row.occurred_at,
+                              () => openDetail(row), loading.value)] : readable(row.action_code) + " · " + row.occurred_at,
                           ),
                         ),
                       )

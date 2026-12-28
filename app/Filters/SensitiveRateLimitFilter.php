@@ -100,6 +100,10 @@ final class SensitiveRateLimitFilter implements FilterInterface
 
     private function bucketFor(string $path): string
     {
+        // Exhausting the read budget must not prevent leaving a support review.
+        if ($path === '/api/v1/platform/audit-events/support/exit') {
+            return $path;
+        }
         if (str_contains($path, '/platform/audit-events')) {
             return '/api/v1/platform/audit-events';
         }

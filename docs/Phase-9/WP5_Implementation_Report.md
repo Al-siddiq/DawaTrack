@@ -1,6 +1,6 @@
 # Phase 9 WP5 — Tenant/Shop lifecycle and device operations
 
-**Implemented for review on 22 December 2026. Manual verification and Owner acceptance pending.**
+**Implemented for review on 22 December 2026. Owner accepted WP5. See the [acceptance record](../acceptance/2026-12-22-phase-09-wp5-owner-acceptance.md).**
 
 Based on main e870db00e after [WP4 acceptance](../acceptance/2026-12-22-phase-09-wp4-owner-acceptance.md). See the [contract and API map](WP5_Lifecycle_and_Device_Contract.md) and [16 manual cases](WP5_Manual_Verification.md).
 

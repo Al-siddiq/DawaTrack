@@ -90,6 +90,10 @@ export const phaseOneApi = {
     auditOwnerDetail: (id) => apiRequest(`/api/v1/shop/audit-events/${id}`),
     platformAudit: (query = '') => apiRequest(`/api/v1/platform/audit-events${query}`),
     platformAuditDetail: (id) => apiRequest(`/api/v1/platform/audit-events/${id}`),
+    exitSupport: (access_id) => apiRequest(
+        '/api/v1/platform/audit-events/support/exit',
+        { ...json('POST', { access_id }), keepalive: true }
+    ),
     supportAudit: (values) => apiRequest(
         '/api/v1/platform/audit-events/support/query',
         json('POST', values)
