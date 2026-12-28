@@ -116,4 +116,4 @@ platform.audit permits Platform-only activity. platform.audit_support permits re
 
 ## Phase 9 integration update — 28 December 2026
 
-WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [open closure register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.
+The Owner verified the integration scenarios and accepted WP1–7. See the [Phase 9 closure record](../acceptance/2026-12-28-phase-09-owner-closure.md). See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [verification register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

@@ -449,4 +449,4 @@ Phase 9 may be marked complete only when:
 
 ## Phase 9 integration update — 28 December 2026
 
-WP1–6 accepted. WP7 is in review. See the [Admin operations and security handover](WP7_Operations.md) and [open closure register](WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.
+The Owner verified the integration scenarios and accepted WP1–7. See the [Phase 9 closure record](../acceptance/2026-12-28-phase-09-owner-closure.md). See the [Admin operations and security handover](WP7_Operations.md) and [verification register](WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

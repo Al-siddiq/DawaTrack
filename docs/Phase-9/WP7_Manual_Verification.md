@@ -1,6 +1,6 @@
 # WP7 manual verification and Phase 9 closure
 
-**Open, pending representative testing and explicit Owner approval.** Use the [operations guide](WP7_Operations.md). Record revision, environment and UTC. Prepare two isolated Tenants A and B, distinct Shops, named Owners, a restricted administrator, a fully granted administrator and two browser sessions. Use disposable fixtures for closure.
+**Owner verified the integration scenarios and accepted Phase 9 on 28 December 2026.** See the [closure record](../acceptance/2026-12-28-phase-09-owner-closure.md). Use the [operations guide](WP7_Operations.md). Record revision, environment and UTC. Prepare two isolated Tenants A and B, distinct Shops, named Owners, a restricted administrator, a fully granted administrator and two browser sessions. Use disposable fixtures for closure.
 
 | ID | Actor and steps | Expected result |
 |---|---|---|
@@ -24,9 +24,9 @@
 
 ## Evidence register
 
-Append a row per run, including each shared check. All cases are unexecuted for WP7 until evidence is attached.
+Append a row per run, including each shared check. The Owner confirmed journeys 1–10 together. The table below is reserved for individual evidence if supplied.
 
 | ID and revision | UTC and environment | Actor and role | Tenant, Shop and fixture | Steps and expected result reference | Observed result | Redacted evidence | Reviewer |
 |---|---|---|---|---|---|---|---|
 
-Record unresolved findings, severity, resolution and retest evidence. Closure requires all journeys passed on the intended topology, sensitive actions audited, no outstanding critical or high security or integrity findings and explicit Phase 9 Owner acceptance. Decision pending.
+Record unresolved findings, severity, resolution and retest evidence. Closure requires all journeys passed on the intended topology, sensitive actions audited, no outstanding critical or high security or integrity findings and explicit Phase 9 Owner acceptance. The Owner confirmed acceptance on 28 December 2026.
