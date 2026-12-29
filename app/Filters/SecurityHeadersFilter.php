@@ -60,16 +60,15 @@ final class SecurityHeadersFilter implements FilterInterface
                 . "form-action 'self'"
             );
 
-        $response->setHeader(
-            config('Security')->headerName,
-            csrf_hash()
-        );
+        $path = RequestPath::normalized($request);
+        // Public installation metadata and icons must not carry a session token.
+        if ($path !== '/manifest.webmanifest' && ! str_starts_with($path, '/brand-assets/')) {
+            $response->setHeader(config('Security')->headerName, csrf_hash());
+        }
 
         /*
          * Authentication and Platform Admin pages must never be cached.
          */
-        $path = RequestPath::normalized($request);
-
         if (
             $path === '/login'
             || str_starts_with($path, '/login/')

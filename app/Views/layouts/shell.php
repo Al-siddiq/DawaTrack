@@ -12,7 +12,9 @@ $workspace = in_array($entryScript ?? '', ['assets/js/shop/app.js', 'assets/js/a
     <meta name="csrf-token" content="<?= esc(csrf_hash()) ?>">
     <title><?= esc($brand['application_title'] ?? $pageTitle . ' · DawaTrack') ?></title>
     <?php if (! empty($brand['assets']['FAVICON'])): ?><link rel="icon" href="<?= esc($brand['assets']['FAVICON']) ?>"><?php endif ?>
-    <link rel="manifest" href="/manifest.webmanifest">
+    <?php if (($entryScript ?? '') === 'assets/js/shop/app.js'): ?>
+        <?= view('shop/install_links', ['brand' => $brand ?? null]) ?>
+    <?php endif ?>
     <link rel="stylesheet" href="/assets/css/app.css">
 
     <?php
@@ -131,9 +133,6 @@ $workspace = in_array($entryScript ?? '', ['assets/js/shop/app.js', 'assets/js/a
     <script type="module" src="/<?= esc(ltrim($entryScript, '/'), 'attr') ?>" ></script>
 <?php endif ?>
 <?php if (! $workspace): ?><script type="module" src="/assets/js/auth/entry.js"></script><?php endif ?>
-<script
-    type="module"
-    src="/assets/js/shared/register-service-worker.js"
-></script>
+
 </body>
 </html>

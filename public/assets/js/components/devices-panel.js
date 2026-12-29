@@ -125,6 +125,10 @@ export const DevicesPanel = {
         return () => h('section', { class: 'commercial-panel', 'aria-labelledby': 'devices-title' }, [
             h('h1', { id: 'devices-title' }, 'Shop devices'),
             h('p', 'An installation identifies this browser in this Shop. Your login and permissions still control what you can do. Device status does not enable offline business work.'),
+            h('details', [
+                h('summary', 'Add this shop to your home screen'),
+                h('p', 'Open your browser menu and choose “Install app” or “Add to Home Screen”. On iPhone, use Share in Safari. You still need internet to record sales.'),
+            ]),
             ...feedback(error.value, notice.value),
             !online.value && h(UiInformationPanel, { title: 'Connect to check devices', message: 'Device management needs the internet. Previously displayed status has been cleared.' }),
             unknown.value && h(UiInformationPanel, { title: 'Check saved status', message: 'The reply was not confirmed. Refresh before another action. If registration saved without its browser proof, the Owner can use explicit recovery with the same installation reference.' }),

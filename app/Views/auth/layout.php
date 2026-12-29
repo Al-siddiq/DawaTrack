@@ -1,6 +1,7 @@
 <?php
 helper('ui');
 $adminEntry = ($adminEntryOverride ?? false) || session('authentication_area') === 'platform_admin';
+$shopLogin = ! $adminEntry && \App\Libraries\Http\RequestPath::normalized(service('request')) === '/login';
 $brand = $adminEntry ? null : dawatrack_auth_brand();
 
 $cspNonce = service('cspNonce')->value();
@@ -23,6 +24,9 @@ $uiPalette = dt_ui_brand_palette($primaryColour, $accentColour);
         content="<?= esc($brand['theme_colour'] ?? '#155D46') ?>"
     >
 
+    <?php if ($shopLogin): ?>
+        <?= view('shop/install_links', ['brand' => $brand]) ?>
+    <?php endif ?>
     <title>
         <?= esc($brand['application_title'] ?? 'Secure access · DawaTrack') ?>
     </title>
@@ -99,6 +103,15 @@ $uiPalette = dt_ui_brand_palette($primaryColour, $accentColour);
         <?php endif ?>
 
         <?= $this->renderSection('main') ?>
+        <?php if ($shopLogin): ?>
+            <details class="mt-3" data-shop-install>
+                <summary>Add this shop to your home screen</summary>
+                <p>Open your browser menu and choose “Install app” or “Add to Home Screen”. On iPhone, use Share in Safari.</p>
+                <p>You still need internet to sign in and record sales.</p>
+                <button type="button" class="ui-button" hidden>Install app</button>
+                <p role="status"></p>
+            </details>
+        <?php endif ?>
     </section>
 </main>
 <script type="module" src="/assets/js/auth/entry.js"></script>

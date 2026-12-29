@@ -10,5 +10,37 @@ final class ShellController extends BaseController {
  public function shop(): string { return view('shop/index',$this->presentation('Shop')); }
  public function authentication(): string { return view('auth/index',$this->presentation('Authentication')); }
  public function admin(): string { return view('admin/index',['pageTitle'=>'Platform Administration','brand'=>null]); }
- public function manifest(){ $data=$this->presentation('Shop');$brand=$data['brand'];$manifest=['id'=>'/','name'=>$brand['pwa_full_name']??'DawaTrack','short_name'=>$brand['pwa_short_name']??'DawaTrack','description'=>$brand['public_description']??'Secure Shop operations','start_url'=>'/','scope'=>'/','display'=>'standalone','background_color'=>$brand['background_colour']??'#F4F7F5','theme_color'=>$brand['theme_colour']??'#155D46'];$icons=[];foreach([192,512]as$size){$key='PWA_ICON_'.$size;if(!empty($brand['assets'][$key]))$src=$brand['assets'][$key];else{$path=FCPATH.'assets/icons/pwa-'.$size.'.png';$src=is_file($path)?base_url('assets/icons/pwa-'.$size.'.png'):null;}if($src)$icons[]=['src'=>$src,'sizes'=>$size.'x'.$size,'type'=>'image/png','purpose'=>'any maskable'];}if($icons)$manifest['icons']=$icons;return $this->response->setHeader('Cache-Control','public, max-age=300, must-revalidate')->setContentType('application/manifest+json')->setJSON($manifest); }
+ public function manifest()
+ {
+     $brand = $this->presentation('Shop')['brand'];
+     $icons = [];
+     foreach ([192, 512] as $size) {
+         $custom = $brand['assets']['PWA_ICON_' . $size] ?? null;
+         // Uploaded icons may be PNG or JPEG. Let the asset response supply its MIME type.
+         $icon = [
+             'src' => $custom ?: "/assets/icons/pwa-{$size}.png",
+             'sizes' => "{$size}x{$size}",
+             'purpose' => $custom ? 'any' : 'any maskable',
+         ];
+         if (! $custom) {
+             $icon['type'] = 'image/png';
+         }
+         $icons[] = $icon;
+     }
+
+     return $this->response
+         ->setHeader('Cache-Control', 'public, max-age=300, must-revalidate')
+         ->setJSON([
+             'id' => '/',
+             'name' => $brand['pwa_full_name'] ?? 'DawaTrack',
+             'short_name' => $brand['pwa_short_name'] ?? 'DawaTrack',
+             'description' => $brand['public_description'] ?? 'Secure Shop operations',
+             'start_url' => '/',
+             'scope' => '/',
+             'display' => 'standalone',
+             'background_color' => $brand['background_colour'] ?? '#F4F7F5',
+             'theme_color' => $brand['theme_colour'] ?? '#155D46',
+             'icons' => $icons,
+         ])->setContentType('application/manifest+json');
+ }
 }
