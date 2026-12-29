@@ -18,13 +18,18 @@ final class SensitiveRateLimitFilter implements FilterInterface
         $path = RequestPath::normalized($request);
         $isAuditQuery = str_contains($path, '/audit-events');
         $isReportQuery = str_starts_with($path, '/api/v1/shop/reports/');
-        if (in_array(strtoupper($request->getMethod()), ['GET', 'HEAD', 'OPTIONS'], true) && ! $isAuditQuery && ! $isReportQuery) {
+        $method = strtoupper($request->getMethod());
+        $platformRead = in_array($method, ['GET', 'HEAD'], true)
+            && str_starts_with($path, '/api/v1/platform/')
+            && ! $isAuditQuery;
+        if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true) && ! $isAuditQuery && ! $isReportQuery && ! $platformRead) {
             return null;
         }
 
-        [$capacity, $seconds] = $this->limitFor($path);
+        // Share one browsing budget across resource IDs, separate from writes and Audit.
+        [$capacity, $seconds] = $platformRead ? [60, 60] : $this->limitFor($path);
         $identity = auth()->id() ?? $request->getIPAddress();
-        $bucket = $this->bucketFor($path);
+        $bucket = $platformRead ? 'platform:read' : $this->bucketFor($path);
         $key = hash('sha256', $identity . '|' . $bucket);
 
         if (service('throttler')->check($key, $capacity, $seconds)) {

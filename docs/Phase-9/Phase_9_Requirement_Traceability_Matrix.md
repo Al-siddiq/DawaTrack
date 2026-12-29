@@ -109,3 +109,7 @@ WP2 satisfies the acceptance dependency for WP3. See the [Owner acceptance recor
 ## WP3 implementation status — 15 December 2026
 
 The Owner approved immediate paid upgrades, gap-preserving late renewal and enforcement of scheduled Staff reductions. PR #64 implements P9-09 and P9-10. The [contract](WP3_Subscription_and_Entitlement_Operations_Contract.md) maps the original gaps to the [manual cases](WP3_Manual_Verification.md). See the [engineering report](WP3_Implementation_Report.md) for executed checks and remaining verification. WP3 was accepted on 15 December 2026 after all 15 manual checks passed.
+
+## Integration status on 28 December 2026
+
+Earlier gap rows describe the planning baseline. WP4 covers P9-12, WP5 covers P9-11 and P9-13–14, and WP6 covers P9-15–16 and P9-23. WP1–7 have Owner acceptance. In the [WP7 register](WP7_Manual_Verification.md), journeys 1 and 10 cover P9-01–05, 2–3 cover P9-06–08, 4–5 cover P9-09–10, 6–9 cover P9-11–16 and P9-23. Apply the shared checks for P9-17–22 and P9-24 to every relevant journey. P9-25 closed with [Owner sign-off](../acceptance/2026-12-28-phase-09-owner-closure.md) on 28 December 2026.

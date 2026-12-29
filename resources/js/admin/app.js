@@ -234,7 +234,15 @@ export const AdminApp = {
       dashboard.value = (await phaseOneApi.platformDashboard()).data;
     }
     let directoryGeneration = 0;
+    let detailGeneration = 0;
+    function clearTenantDetail() {
+      ++detailGeneration;
+      tenantDetailLoading.value = false;
+      tenantDetail.value = null;
+      Object.assign(ownerActionForm, { reason: "", target_email: "", target_name: "" });
+    }
     async function loadDirectory(pageNumber = 1) {
+      clearTenantDetail();
       const generation = ++directoryGeneration;
       directoryLoading.value = true;
       tenants.value = [];
@@ -259,17 +267,17 @@ export const AdminApp = {
       }
     }
     async function openTenantDetail(tenant) {
+      clearTenantDetail();
+      const generation = detailGeneration;
       tenantDetailLoading.value = true;
-      tenantDetail.value = null;
-      ownerActionForm.reason = "";
-      ownerActionForm.target_email = "";
       clearErrors();
       try {
-        tenantDetail.value = (await phaseOneApi.platformTenant(tenant.public_id)).data;
+        const response = await phaseOneApi.platformTenant(tenant.public_id);
+        if (generation === detailGeneration) tenantDetail.value = response.data;
       } catch (failure) {
-        error.value = message(failure);
+        if (generation === detailGeneration) error.value = message(failure);
       } finally {
-        tenantDetailLoading.value = false;
+        if (generation === detailGeneration) tenantDetailLoading.value = false;
       }
     }
     function applyDirectoryFilters() {
@@ -287,7 +295,7 @@ export const AdminApp = {
       pageLoading.value = true;
       clearErrors();
       search.value = "";
-      tenantDetail.value = null;
+      clearTenantDetail();
       try {
         if (id === "overview" && can("platform.access")) {
           dashboard.value = null;
@@ -769,6 +777,7 @@ export const AdminApp = {
         message: "A fresh one-time sign-in link will be emailed. Any previous unused invitation link will stop working.",
         confirm: "Resend invitation",
       }))) return;
+      if (tenantDetail.value !== data) return;
       let delivery = "FAILED";
       await run(async () => {
         const response = await phaseOneApi.ownerInvitation(data.tenant.public_id, {
@@ -776,7 +785,9 @@ export const AdminApp = {
           reason,
         });
         delivery = response.data.delivery_status;
-        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        const refreshed = await phaseOneApi.platformTenant(data.tenant.public_id);
+        if (tenantDetail.value !== data) return;
+        tenantDetail.value = refreshed.data;
         ownerActionForm.reason = "";
       }, "Owner invitation request processed.");
       if (!error.value && delivery === "FAILED") notice.value = "The invitation link was prepared, but the email was not delivered. You can safely retry.";
@@ -791,6 +802,7 @@ export const AdminApp = {
         message: "This ends earlier sessions and cancels old links. The Owner must set a new password. We will email a fresh link.",
         confirm: "Require password reset",
       }))) return;
+      if (tenantDetail.value !== data) return;
       let delivery = "FAILED";
       await run(async () => {
         const response = await phaseOneApi.ownerRecovery(data.tenant.public_id, {
@@ -798,7 +810,9 @@ export const AdminApp = {
           reason,
         });
         delivery = response.data.delivery_status;
-        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        const refreshed = await phaseOneApi.platformTenant(data.tenant.public_id);
+        if (tenantDetail.value !== data) return;
+        tenantDetail.value = refreshed.data;
         ownerActionForm.reason = "";
       }, "Owner access recovery request processed.");
       if (!error.value && delivery === "FAILED") notice.value = "A password reset is required. The email was not delivered. Retry recovery when email is available.";
@@ -809,6 +823,7 @@ export const AdminApp = {
       if (!data || owner?.membership_status !== "ACTIVE") return;
       const reason = ownerActionForm.reason.trim();
       const targetEmail = ownerActionForm.target_email.trim();
+      const targetName = ownerActionForm.target_name.trim();
       if (!targetEmail || !reason) { error.value = "Enter the new Owner email and the reason for the transfer."; return; }
       if (!(await confirmation.ask({
         title: "Invite a new Primary Owner?",
@@ -816,19 +831,22 @@ export const AdminApp = {
         confirm: "Send invitation",
         danger: true,
       }))) return;
+      if (tenantDetail.value !== data) return;
       let invited = false;
       let delivery = "FAILED";
       await run(async () => {
         const response = await phaseOneApi.ownerReassign(data.tenant.public_id, {
           current_owner_membership_public_id: owner.membership_public_id,
           target_email: targetEmail,
-          target_name: ownerActionForm.target_name.trim(),
+          target_name: targetName,
           reason,
           confirmed: true,
         });
         invited = response.data.membership_status === "INVITED";
         delivery = response.data.new_owner_access_delivery_status;
-        tenantDetail.value = (await phaseOneApi.platformTenant(data.tenant.public_id)).data;
+        const refreshed = await phaseOneApi.platformTenant(data.tenant.public_id);
+        if (tenantDetail.value !== data) return;
+        tenantDetail.value = refreshed.data;
         if (delivery === "SENT") {
           ownerActionForm.target_email = "";
           ownerActionForm.target_name = "";

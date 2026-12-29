@@ -446,3 +446,7 @@ Phase 9 may be marked complete only when:
 ## 10. Approval and execution boundary
 
 **22 December 2026.** WP1–WP5 accepted. See [WP5 acceptance](../acceptance/2026-12-22-phase-09-wp5-owner-acceptance.md). WP6 implementation authorised. WP7 and release remain separate.
+
+## Phase 9 integration update — 28 December 2026
+
+The Owner verified the integration scenarios and accepted WP1–7. See the [Phase 9 closure record](../acceptance/2026-12-28-phase-09-owner-closure.md). See the [Admin operations and security handover](WP7_Operations.md) and [verification register](WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.

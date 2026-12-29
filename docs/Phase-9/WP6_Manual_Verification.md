@@ -1,8 +1,8 @@
-# WP6 manual verification — pending Owner review
+# WP6 manual verification — Owner accepted 28 December 2026
 
 Use disposable records on a representative MySQL deployment. Prepare two businesses A and B, their verified Shops, two administrators, restricted accounts, a Shop Owner, Staff and separate browser sessions. Seed or select existing activity with shared request references, tied timestamps, private change details, Tenant-wide entries and more than 50 events. Keep credentials and private payloads out of evidence.
 
-For each case record revision, time, actor, target fixture, observed result, redacted evidence and reviewer. All 16 manual cases are pending.
+For each case record revision, time, actor, target fixture, observed result, redacted evidence and reviewer. The Owner confirmed overall verification. Individual case records were not supplied.
 
 | Case | Exercise | Expected result |
 |---|---|---|
@@ -25,4 +25,4 @@ For each case record revision, time, actor, target fixture, observed result, red
 
 | Case | Revision and UTC | Actor and fixture | Actual outcome | Evidence | Reviewer |
 |---|---|---|---|---|---|
-| Pending | | | | | |
+| Overall acceptance | 28 Dec 2026 | Owner | Verified | Owner confirmation in conversation | Owner |

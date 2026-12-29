@@ -23,7 +23,17 @@ for (const phrase of [
     'Last updated:',
 ]) assert.ok(panel.includes(phrase), 'Missing plain-language report text: ' + phrase);
 
-assert.ok(history.includes('SalesReportPanel'), 'Sales history workspace mounts the report panel');
+// Keep the original wording checks above and verify the panel actually mounted today.
+const activePanel = read('resources/js/components/sales-reports-panel.js');
+assert.ok(history.includes("import { SalesReportsPanel } from './sales-reports-panel.js'"));
+assert.ok(history.includes('h(SalesReportsPanel, { permissions: props.permissions })'));
+assert.equal(activePanel, read('public/assets/js/components/sales-reports-panel.js'));
+for (const phrase of ['Money from sales after returns', 'Cash after refunds', 'Bank transfers after refunds',
+    'Money customers can pay later', 'Money left after paying for goods', 'Last updated:']) {
+    assert.ok(activePanel.includes(phrase), 'Missing current report text: ' + phrase);
+}
+assert.ok(activePanel.includes("props.permissions.includes('sale.profit.view') && report.value.gross_profit"));
+assert.ok(!activePanel.includes('Net profit'));
 assert.ok(registry.includes('view_sales_workspace'), 'Sales menu follows server capability');
 assert.ok(template.includes("context.capabilities.view_sales_workspace"), 'Sales workspace mounts for report-only staff');
 assert.ok(css.includes('.sales-report-period-card'), 'Responsive report styles are present');

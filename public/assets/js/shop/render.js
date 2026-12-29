@@ -41,6 +41,7 @@ export function render(_ctx, _cache) {
   const _component_CustomerPanel = _resolveComponent("CustomerPanel")
   const _component_SaleHistoryPanel = _resolveComponent("SaleHistoryPanel")
   const _component_SaleDraftPanel = _resolveComponent("SaleDraftPanel")
+  const _component_OperationalReportsPanel = _resolveComponent("OperationalReportsPanel")
   const _component_workspace_home = _resolveComponent("workspace-home")
   const _component_intakes_panel = _resolveComponent("intakes-panel")
   const _component_products_panel = _resolveComponent("products-panel")
@@ -97,7 +98,7 @@ export function render(_ctx, _cache) {
                         icon: "stock",
                         onClick: _cache[0] || (_cache[0] = $event => (_ctx.workspaceNavigation.request('#products')))
                       }, {
-                        default: _withCtx(() => [...(_cache[9] || (_cache[9] = [
+                        default: _withCtx(() => [...(_cache[11] || (_cache[11] = [
                           _createTextVNode("Products and stock", -1 /* CACHED */)
                         ]))]),
                         _: 1 /* STABLE */
@@ -107,7 +108,7 @@ export function render(_ctx, _cache) {
                         icon: "add",
                         onClick: _cache[1] || (_cache[1] = $event => (_ctx.workspaceNavigation.request('#intakes')))
                       }, {
-                        default: _withCtx(() => [...(_cache[10] || (_cache[10] = [
+                        default: _withCtx(() => [...(_cache[12] || (_cache[12] = [
                           _createTextVNode("Stock deliveries and starting stock", -1 /* CACHED */)
                         ]))]),
                         _: 1 /* STABLE */
@@ -184,7 +185,7 @@ export function render(_ctx, _cache) {
                       onNavigate: _cache[6] || (_cache[6] = $event => (_ctx.workspaceNavigation.request($event)))
                     }, null, 8 /* PROPS */, ["permissions", "read-only", "hash", "recovery-scope"]))
                   : _createCommentVNode("v-if", true),
-                (_ctx.page==='sale-history' && _ctx.context.capabilities.view_sale_drafts)
+                (_ctx.page==='sale-history' && _ctx.context.capabilities.view_sales_workspace)
                   ? (_openBlock(), _createBlock(_component_SaleHistoryPanel, {
                       key: 10,
                       permissions: _ctx.context.permissions,
@@ -198,19 +199,27 @@ export function render(_ctx, _cache) {
                       "read-only": _ctx.readOnly
                     }, null, 8 /* PROPS */, ["permissions", "read-only"]))
                   : _createCommentVNode("v-if", true),
+                (_ctx.page==='operational-reports' && _ctx.context.capabilities.view_operational_reports)
+                  ? (_openBlock(), _createBlock(_component_OperationalReportsPanel, {
+                      key: 12,
+                      capabilities: _ctx.context.capabilities,
+                      permissions: _ctx.context.permissions,
+                      onNavigate: _cache[7] || (_cache[7] = $event => (_ctx.workspaceNavigation.request($event)))
+                    }, null, 8 /* PROPS */, ["capabilities", "permissions"]))
+                  : _createCommentVNode("v-if", true),
                 (_ctx.page==='home')
                   ? (_openBlock(), _createBlock(_component_workspace_home, {
-                      key: 12,
+                      key: 13,
                       context: _ctx.context,
                       access: _ctx.access,
                       items: _ctx.navigation,
                       "user-name": _ctx.context.current_user?.display_name||_ctx.presentation.userName,
-                      onNavigate: _cache[7] || (_cache[7] = $event => (_ctx.workspaceNavigation.request($event)))
+                      onNavigate: _cache[8] || (_cache[8] = $event => (_ctx.workspaceNavigation.request($event)))
                     }, null, 8 /* PROPS */, ["context", "access", "items", "user-name"]))
                   : _createCommentVNode("v-if", true),
                 (_ctx.page==='intakes' && _ctx.context.capabilities.view_inventory)
                   ? (_openBlock(), _createBlock(_component_intakes_panel, {
-                      key: 13,
+                      key: 14,
                       intakes: _ctx.intakes,
                       inventory: _ctx.inventoryActions,
                       "read-only": _ctx.readOnly
@@ -218,16 +227,18 @@ export function render(_ctx, _cache) {
                   : _createCommentVNode("v-if", true),
                 (_ctx.page==='products' && _ctx.context.capabilities.view_inventory)
                   ? (_openBlock(), _createBlock(_component_products_panel, {
-                      key: 14,
+                      key: 15,
                       products: _ctx.products,
                       inventory: _ctx.inventoryActions,
                       context: _ctx.context,
-                      "read-only": _ctx.readOnly
-                    }, null, 8 /* PROPS */, ["products", "inventory", "context", "read-only"]))
+                      "read-only": _ctx.readOnly,
+                      hash: _ctx.workspaceNavigation.hash.value,
+                      onNavigate: _cache[9] || (_cache[9] = $event => (_ctx.workspaceNavigation.request($event)))
+                    }, null, 8 /* PROPS */, ["products", "inventory", "context", "read-only", "hash"]))
                   : _createCommentVNode("v-if", true),
                 (['staff','settings','branding','domains','subscription'].includes(_ctx.page) && _ctx.navigation.some(item=>item.id===_ctx.page))
                   ? (_openBlock(), _createBlock(_component_owner_panel, {
-                      key: 15,
+                      key: 16,
                       page: _ctx.page,
                       model: _ctx.ownerTools,
                       "read-only": _ctx.readOnly
@@ -235,13 +246,13 @@ export function render(_ctx, _cache) {
                   : _createCommentVNode("v-if", true),
                 (_ctx.page==='audit' && _ctx.context.capabilities.view_audit)
                   ? (_openBlock(), _createBlock(_component_audit_panel, {
-                      key: 16,
+                      key: 17,
                       mode: "owner"
                     }))
                   : _createCommentVNode("v-if", true),
                 (_ctx.notice)
                   ? (_openBlock(), _createBlock(_component_ui_alert, {
-                      key: 17,
+                      key: 18,
                       severity: "success",
                       message: _ctx.notice,
                       persistent: !['Shop details saved.','Staff account created.'].includes(_ctx.notice)
@@ -249,7 +260,7 @@ export function render(_ctx, _cache) {
                   : _createCommentVNode("v-if", true),
                 (_ctx.dialog.open)
                   ? (_openBlock(), _createBlock(_component_ui_dialog, {
-                      key: 18,
+                      key: 19,
                       open: _ctx.dialog.open,
                       busy: _ctx.dialog.pending,
                       "initial-focus": "#action-reason",
@@ -265,7 +276,7 @@ export function render(_ctx, _cache) {
                               "busy-label": "Saving change…",
                               onClick: _ctx.confirmDialog
                             }, {
-                              default: _withCtx(() => [...(_cache[13] || (_cache[13] = [
+                              default: _withCtx(() => [...(_cache[15] || (_cache[15] = [
                                 _createTextVNode("Confirm", -1 /* CACHED */)
                               ]))]),
                               _: 1 /* STABLE */
@@ -292,11 +303,11 @@ export function render(_ctx, _cache) {
                         (_ctx.dialog.type==='status')
                           ? (_openBlock(), _createElementBlock("p", _hoisted_5, _toDisplayString(_ctx.dialog.member.status==='ACTIVE'?'This person will no longer be able to use their Staff account. Past records stay.':'This person will be able to sign in again with their allowed actions.'), 1 /* TEXT */))
                           : _createCommentVNode("v-if", true),
-                        _cache[14] || (_cache[14] = _createElementVNode("label", { for: "action-reason" }, "Reason", -1 /* CACHED */)),
+                        _cache[16] || (_cache[16] = _createElementVNode("label", { for: "action-reason" }, "Reason", -1 /* CACHED */)),
                         _withDirectives(_createElementVNode("textarea", {
                           id: "action-reason",
                           ref: "dialogReason",
-                          "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((_ctx.dialog.reason) = $event)),
+                          "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => ((_ctx.dialog.reason) = $event)),
                           disabled: _ctx.dialog.pending || Boolean(_ctx.temporaryCredential),
                           class: "form-control",
                           rows: "3",
@@ -318,9 +329,9 @@ export function render(_ctx, _cache) {
                           : _createCommentVNode("v-if", true),
                         (_ctx.temporaryCredential)
                           ? (_openBlock(), _createElementBlock("div", _hoisted_7, [
-                              _cache[11] || (_cache[11] = _createElementVNode("strong", null, "Temporary password — copy it now:", -1 /* CACHED */)),
+                              _cache[13] || (_cache[13] = _createElementVNode("strong", null, "Temporary password — copy it now:", -1 /* CACHED */)),
                               _createElementVNode("code", _hoisted_8, _toDisplayString(_ctx.temporaryCredential), 1 /* TEXT */),
-                              _cache[12] || (_cache[12] = _createElementVNode("p", null, "It will not be shown again.", -1 /* CACHED */))
+                              _cache[14] || (_cache[14] = _createElementVNode("p", null, "It will not be shown again.", -1 /* CACHED */))
                             ]))
                           : _createCommentVNode("v-if", true)
                       ]),
@@ -341,12 +352,12 @@ export function render(_ctx, _cache) {
               icon: "refresh",
               onClick: _ctx.load
             }, {
-              default: _withCtx(() => [...(_cache[15] || (_cache[15] = [
+              default: _withCtx(() => [...(_cache[17] || (_cache[17] = [
                 _createTextVNode("Reload your shop", -1 /* CACHED */)
               ]))]),
               _: 1 /* STABLE */
             }, 8 /* PROPS */, ["onClick"]),
-            _cache[16] || (_cache[16] = _createElementVNode("a", { href: "/logout" }, "Sign out", -1 /* CACHED */))
+            _cache[18] || (_cache[18] = _createElementVNode("a", { href: "/logout" }, "Sign out", -1 /* CACHED */))
           ]))
   ]))
 }
