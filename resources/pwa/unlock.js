@@ -6,11 +6,21 @@ const state = document.querySelector('#state');
 const account = document.querySelector('select');
 const pin = document.querySelector('input');
 const close = document.querySelector('button[type="button"]');
+const panel = document.querySelector('#records');
+const kind = document.querySelector('#kind');
+const list = panel.querySelector('ul');
+const more = document.querySelector('#more');
+const icon = document.querySelector('header img');
+const originalIcon = icon.src;
 let session, generation = 0, lastActivity;
 
 function lock() {
     generation++;
     session = null;
+    icon.src = originalIcon;
+    panel.hidden = true;
+    list.replaceChildren();
+    kind.replaceChildren();
     pin.value = '';
     close.hidden = true;
     form.hidden = !account.options.length;
@@ -38,13 +48,55 @@ for (const event of ['pointerdown', 'keydown']) {
         lastActivity = performance.now();
     });
 }
+async function browse(append) {
+    const active = session;
+    if (!active) return;
+    const revision = ++active.view;
+    const selection = kind.value;
+    more.hidden = true;
+    if (!append) list.replaceChildren();
+    try {
+        const { items } = await active.work.records(selection, append ? active.after : '');
+        const fragment = document.createDocumentFragment();
+        for (const item of items) {
+            const li = document.createElement('li');
+            if (selection === 'product') {
+                const stock = await active.work.balance('stock', item.id);
+                li.textContent = item.name + ' · ₦' + item.price + ' per ' + item.unit +
+                    (stock.working === null ? '' : ' · ' + stock.working + ' in stock');
+            } else if (selection === 'customer') {
+                li.textContent = item.name + (item.status === 'INACTIVE' ? ' (inactive)' : '');
+            } else {
+                const buyer = await active.work.balance('customer', item.customer);
+                li.textContent = (buyer.customer?.name ?? 'Customer') + ' · ₦' + item.amount +
+                    ' owed' + (item.due_date ? ' · Due ' + item.due_date : '');
+            }
+            fragment.append(li);
+        }
+        if (session !== active || active.view !== revision) return;
+        if (!items.length && !append) list.textContent = 'No records saved here.';
+        list.append(fragment);
+        active.after = items.at(-1)?.id;
+        more.hidden = items.length < 50;
+    } catch { if (session === active) lock(); }
+}
+kind.onchange = () => browse(false);
+more.onclick = () => browse(true);
+
 async function show() {
     const active = session;
     if (!active) return;
     if (idle() || document.hidden) return lock();
     try {
         const expired = await readOnly(active.grant);
+        const saved = active.saved;
         if (session !== active) return;
+        if (saved) {
+            state.textContent = 'View only. Saved ' + new Date(saved.asOf).toLocaleString() +
+                '. Records may have changed.' + (saved.pendingAck ? ' Connect to confirm the download.' : '') +
+                (expired ? ' Check your access online.' : '');
+            return;
+        }
         state.textContent = expired ? 'View only. Connect to the internet to check your access.' :
             'Your PIN is correct. Connect to the internet to open your shop records.';
     } catch { lock(); }
@@ -61,15 +113,29 @@ form.onsubmit = async event => {
         const result = await unlock(account.value, value);
         if (attempt !== generation || document.hidden) return;
         session = result;
-        // Bind to this unlock only. No live Shop actions until data preparation and transport exist.
+        // Bind every selector to this unlock only.
         session.work = localWork(result, () => session === result && !document.hidden && !idle());
         lastActivity = performance.now();
         form.hidden = true;
         close.hidden = false;
         document.querySelector('h1').textContent = 'Profile unlocked';
+        const saved = await result.work.prepared();
+        if (session !== result) return;
+        if (saved && navigator.serviceWorker?.controller && location.pathname === '/') {
+            result.saved = saved;
+            result.view = 0;
+            document.querySelector('h1').textContent = saved.branding.name;
+            if (saved.branding.image) icon.src = saved.branding.image;
+            for (const [key, label] of Object.entries({ product: 'Products', customer: 'Customers', bill: 'Unpaid bills' })) {
+                if (saved.kinds.includes(key)) kind.add(new Option(label, key));
+            }
+            panel.hidden = !kind.options.length;
+            if (!panel.hidden) await browse(false);
+        }
         await show();
     } catch (error) {
-        if (attempt === generation) state.textContent = error.name === 'Error' ? error.message : 'Please sign in online to check access.';
+        if (session && attempt === generation) lock();
+        else if (attempt === generation) state.textContent = error.name === 'Error' ? error.message : 'Please sign in online to check access.';
     } finally {
         form.querySelector('button').disabled = false;
     }

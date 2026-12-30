@@ -33,3 +33,7 @@ The Owner verified the integration scenarios and accepted WP1–7. See the [Phas
 ## Offline profile security
 
 See [WP3 operational guide](../Phase-10/WP3_Verification.md). Protect the encryption key and backups. Exclude sync bodies, passwords, cookies, grants and derived keys from debug tooling, tracing and proxy logs. Production requires TLS. Device proof and fresh password confirmation protect grant issuance. Local unlock never signs in to Shield. Browser protection cannot defeat a compromised browser, script injection or deliberate storage manipulation.
+
+## Phase 10 WP5
+
+Continuations and deliveries are purpose-bound CI4 encrypted tokens. Recheck live scope and proof on each request. Keep tokens out of URLs and logs. Shared-browser status adds an opaque generation and blind-control marker. Known changes suspend older snapshots. A disconnected browser cannot discover new restrictions. Closing the profile clears rendered records and the downloaded logo. [WP5](../Phase-10/WP5_Verification.md).

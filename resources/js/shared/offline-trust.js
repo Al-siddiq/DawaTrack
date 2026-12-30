@@ -15,6 +15,10 @@ export function db() {
             outbox: 'id,&[device+sequence],profile',
             overlay: 'id,profile',
         });
+        database.version(3).stores({
+            downloads: 'profile',
+            pages: '[profile+group+index],[profile+group],profile',
+        });
     }
     return database;
 }
@@ -22,6 +26,7 @@ export function db() {
 export const lockOthers = () => channel?.postMessage('lock');
 export function onLock(callback) {
     channel?.addEventListener('message', callback);
+    return () => channel?.removeEventListener('message', callback);
 }
 
 async function pinKey(pin, salt) {
@@ -156,7 +161,10 @@ export async function refreshTrust() {
                 changed = true;
             } else {
                 const data = result.data;
+                const stale = row.view && data.view && row.view !== data.view;
+                if (stale) changed = true;
                 await store.profiles.update(row.id, {
+                    refreshRequired: Boolean(row.refreshRequired || stale),
                     server: clock(data.server_time), anchor: start, last: Date.now(),
                     limit: Math.min(row.limit ?? Infinity, data.ends_at ? clock(data.ends_at) : 0),
                 });

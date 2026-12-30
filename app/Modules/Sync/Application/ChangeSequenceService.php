@@ -104,6 +104,44 @@ final class ChangeSequenceService
         return $published;
     }
 
+    // Opaque Shop-wide invalidation for shared browsers, including another user's cached view.
+    public function viewStamp(int $tenant, int $shop): string
+    {
+        $epoch = $this->database->query("SELECT generation_uuid FROM sync_generations WHERE status='ACTIVE'")->getRowArray();
+        if (!$epoch) {
+            throw new ApiException('SYNC_GENERATION_UNAVAILABLE', 'Check the server and try again.', 503);
+        }
+        $controls = $this->database->query(
+            "SELECT public_id,scope FROM reconciliation_sessions WHERE tenant_id=? AND shop_id=?
+             AND control_kind='STANDARD' AND status='COUNTING' ORDER BY public_id", [$tenant, $shop]
+        )->getResultArray();
+        return hash('sha256', json_encode([$epoch, $controls], JSON_THROW_ON_ERROR));
+    }
+
+    // A non-locking read in the same repeatable-read view as the authorised records.
+    public function downloadBoundary(): array
+    {
+        $this->assertTransactionActive();
+        $row = $this->database->query(
+            "SELECT g.id,g.generation_uuid,COALESCE((SELECT MAX(change_sequence) FROM sync_changes
+             WHERE sync_generation_id=g.id),0) AS position_value FROM sync_generations g WHERE g.status='ACTIVE'"
+        )->getRowArray();
+        if (!$row) {
+            throw new ApiException('SYNC_GENERATION_UNAVAILABLE', 'Check the server and try again.', 503);
+        }
+        return $row;
+    }
+
+    public function scan(int $generation, int $tenant, int $shop, string $after, string $through): array
+    {
+        $this->assertTransactionActive();
+        return $this->database->query(
+            'SELECT change_sequence, resource_type FROM sync_changes WHERE sync_generation_id=?
+             AND tenant_id=? AND (shop_id IS NULL OR shop_id=?) AND change_sequence>? AND change_sequence<=?
+             ORDER BY change_sequence LIMIT 51', [$generation, $tenant, $shop, $after, $through]
+        )->getResultArray();
+    }
+
     /** Locks the generation until the caller commits; no business locks may be acquired afterwards. */
     public function acquireWatermark(): GenerationWatermark
     {

@@ -196,6 +196,119 @@ final class PlatformAccessTest extends CIUnitTestCase
         }
     }
 
+    public function testScopedDownloadCatchUpAndAcknowledgement(): void
+    {
+        $db = $this->connection;
+        $db->query('CREATE TABLE tenant_memberships (id, tenant_id, user_id, role, status)');
+        $db->query("INSERT INTO tenant_memberships VALUES (3,1,4,'STAFF','ACTIVE')");
+        $db->query('CREATE TABLE users (id,active,deleted_at)');
+        $db->query('INSERT INTO users VALUES (4,1,NULL)');
+        $db->query('CREATE TABLE membership_permission_grants (membership_id,tenant_id,permission_code,revoked_at)');
+        foreach (['inventory.view', 'customer.view', 'debt.view', 'sale.view'] as $permission) {
+            $db->query('INSERT INTO membership_permission_grants VALUES (3,1,?,NULL)', [$permission]);
+        }
+        $db->query('CREATE TABLE offline_user_provisions (id INTEGER PRIMARY KEY, public_id,tenant_id,shop_id,
+            registered_device_id,membership_id,user_id,status,provision_version,validated_at,offline_authorized_until,
+            permissions_snapshot_hash,revoked_at,created_at,updated_at)');
+        $db->query("INSERT INTO subscription_plans VALUES (5,'Starter')");
+        $db->query("INSERT INTO subscriptions (id,tenant_id,subscription_plan_id,starts_at,ends_at,plan_code_snapshot)
+            VALUES (1,1,5,'2000-01-01','2099-01-01','STARTER')");
+        foreach ([
+            'device_sync_cursors' => 'registered_device_id,sync_generation_id,tenant_id,shop_id,last_delivered_sequence,last_acknowledged_sequence DEFAULT 0,last_acknowledged_at,last_pull_at,updated_at',
+            'reconciliation_sessions' => 'public_id,tenant_id,shop_id,scope,control_kind,status,started_by_user_id',
+            'shop_branding_profiles' => 'tenant_id,shop_id,brand_display_name,theme_colour,configuration_version',
+            'shop_brand_assets' => 'tenant_id,shop_id,is_active,asset_type,public_id,content_sha256',
+            'products' => 'id INTEGER PRIMARY KEY,public_id,tenant_id,status,name,unit_name,current_selling_price,updated_at',
+            'stock_positions' => 'tenant_id,shop_id,product_id,expected_quantity',
+            'customers' => 'id,tenant_id,public_id,display_name,status,phone,notes',
+            'receivables' => 'id,public_id,customer_id,sale_id,tenant_id,shop_id,due_date,occurred_at,posted_at,original_amount',
+            'sales' => 'id,tenant_id,shop_id,status,kind',
+            'receivable_adjustments' => 'tenant_id,shop_id,receivable_id,amount_delta',
+            'debt_payment_allocations' => 'tenant_id,shop_id,receivable_id,debt_payment_id,amount',
+            'debt_payments' => 'id,tenant_id,shop_id,customer_id,reversal_of_debt_payment_id',
+        ] as $table => $columns) {
+            $db->query("CREATE TABLE $table ($columns)");
+        }
+        $db->query("INSERT INTO customers VALUES (1,1,?,'Buyer','ACTIVE','private','secret')", [Uuid::v4()]);
+        $db->query("INSERT INTO sales VALUES (1,1,2,'POSTED','SALE')");
+        $db->query("INSERT INTO receivables VALUES (1,?,1,1,1,2,NULL,NULL,NULL,10)", [Uuid::v4()]);
+        $db->query("INSERT INTO shop_branding_profiles VALUES (1,2,'Keffi','#155D46',1)");
+        for ($i = 0; $i < 52; $i++) {
+            $db->query("INSERT INTO products (public_id,tenant_id,status,name) VALUES (?,?,'ACTIVE',?)", [Uuid::v4(), $i ? 1 : 7, $i ? 'Item' : 'Other']);
+        }
+        $secret = str_repeat('x', 43);
+        $db->query('UPDATE registered_devices SET credential_hash=?', [hash('sha256', $secret)]);
+        $proof = $this->device . '.' . $secret;
+        $context = new ShopContext(1, 2, 3, 4, 'STAFF');
+        $audit = new AuditService($db, service('requestContext'));
+        $access = new CommercialAccess($db, $audit);
+        $trust = new OfflineTrust($db, $access, $audit);
+        $download = new \App\Modules\Sync\Application\ShopDownload($db, $access, $trust, new ChangeSequenceService($db, service('requestContext')));
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($context, $proof, null);
+            $args = ['provision_id' => $grant['id'], 'marker' => $grant['marker']];
+            $request = fn ($action, $token = null) => $download->run($context, $proof, $action, $args + ['token' => $token]);
+            $this->rejects(fn () => $download->run($context, null, 'bootstrap', $args), 409);
+            $other = new ShopContext(7, 2, 3, 4, 'STAFF');
+            $this->rejects(fn () => $download->run($other, $proof, 'pull', $args), 403);
+            $first = $request('bootstrap');
+            self::assertCount(50, $first['rows']);
+            $this->rejects(fn () => $request('acknowledge', $first['token']), 409);
+            $this->rejects(fn () => $request('pull', 'invalid'), 409);
+            $db->query("UPDATE products SET status='INACTIVE' WHERE public_id=?", [$first['rows'][0]['id']]);
+            $db->query("INSERT INTO sync_changes (sync_generation_id,tenant_id,resource_type) VALUES (1,1,'product')");
+            $next = $request('pull', $first['token']);
+            self::assertCount(1, $next['rows']);
+            self::assertSame($next['rows'], $request('pull', $first['token'])['rows']);
+            $customers = $request('pull', $next['token']);
+            self::assertArrayNotHasKey('phone', $customers['rows'][0]);
+            $bills = $request('pull', $customers['token']);
+            self::assertEquals(10, $bills['rows'][0]['amount']);
+            $again = $request('pull', $bills['token']);
+            self::assertTrue($again['reset']);
+            self::assertCount(50, $again['rows']);
+            self::assertNotContains($first['rows'][0]['id'], array_column($again['rows'], 'id'));
+            self::assertNotContains('Other', array_column($again['rows'], 'name'));
+            $done = $request('pull', $again['token']);
+            self::assertTrue($done['complete']);
+            self::assertSame('Keffi', $done['branding']['name']);
+            for ($i = 0; $i < 2; $i++) {
+                self::assertSame('1', $request('acknowledge', $done['token'])['acknowledged']);
+            }
+            $db->query("INSERT INTO sync_changes (sync_generation_id,tenant_id,shop_id,resource_type) VALUES (1,1,99,'product')");
+            $filtered = $request('pull', $done['token']);
+            self::assertSame('2', $filtered['cursor']);
+            self::assertSame([], $filtered['rows']);
+            $request('acknowledge', $filtered['token']);
+            $request('acknowledge', $done['token']);
+            self::assertEquals(2, $db->table('device_sync_cursors')->get()->getRowArray()['last_acknowledged_sequence']);
+            for ($i = 0; $i < 51; $i++) {
+                $db->query("INSERT INTO sync_changes (sync_generation_id,tenant_id,resource_type) VALUES (1,1,'subscription')");
+            }
+            $empty = $request('pull', $filtered['token']);
+            self::assertFalse($empty['complete']);
+            self::assertSame([], $empty['rows']);
+            $ahead = $request('pull', $empty['token']);
+            self::assertSame('53', $ahead['cursor']);
+            $db->query("UPDATE device_sync_cursors SET last_delivered_sequence=2");
+            $this->rejects(fn () => $request('acknowledge', $ahead['token']), 409);
+            $db->query("INSERT INTO reconciliation_sessions VALUES ('control',1,2,'FULL','STANDARD','COUNTING',4)");
+            $this->rejects(fn () => $request('pull', $done['token']), 409);
+            self::assertTrue($request('bootstrap')['cash']);
+            $db->query('DELETE FROM reconciliation_sessions');
+            $db->query('UPDATE sync_generations SET generation_uuid=?', [Uuid::v4()]);
+            $this->rejects(fn () => $request('pull', $done['token']), 409);
+            $db->query("UPDATE membership_permission_grants SET revoked_at='now'");
+            $this->rejects(fn () => $request('bootstrap'), 409);
+        } finally {
+            $config->key = $original;
+            \Config\Services::resetSingle('encrypter');
+        }
+    }
+
     public function testProofStopsValidatingAcrossBothShopAddresses(): void
     {
         $db = $this->connection;

@@ -9,6 +9,7 @@ use App\Modules\Device\Application\DeviceInput;
 use App\Modules\Device\Application\OfflineTrust;
 use App\Modules\Device\Application\DeviceService;
 use App\Modules\Device\Infrastructure\DeviceQuery;
+use App\Modules\Sync\Application\ShopDownload;
 use Config\Services;
 
 final class DeviceController extends CommercialController
@@ -76,9 +77,21 @@ final class DeviceController extends CommercialController
         return new OfflineTrust(db_connect(), $this->access(), Services::auditService());
     }
 
+    public function download(string $action)
+    {
+        return $this->execute(function ($context) use ($action) {
+            $service = new ShopDownload(db_connect(), $this->access(), $this->trust(), Services::changeSequenceService());
+            return $this->ok($service->run($context, $this->proof(), $action, $this->input()));
+        });
+    }
+
     public function trustStatus()
     {
-        return $this->execute(fn($context) => $this->ok($this->trust()->status($context, $this->proof())));
+        return $this->execute(function ($context) {
+            $status = $this->trust()->status($context, $this->proof());
+            $status['view'] = Services::changeSequenceService()->viewStamp($context->tenantId, $context->shopId);
+            return $this->ok($status);
+        });
     }
 
     public function provision()
