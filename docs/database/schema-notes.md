@@ -54,3 +54,7 @@ Stock counts retain expected quantity/cost in approved rows; causal per-Product 
 ## Phase 10 WP3
 
 One offline_user_provisions row per registered Device and membership. Composite foreign keys bind the Device to Tenant/Shop and membership to Tenant/user through the new uq_offline_member_identity parent index. The mutable row carries latest validation and permissions hash. Older encrypted assertions remain local. Expiry is evaluated from the deadline independently of ACTIVE status. No PIN, password or profile key column. See [setup and rollback](../Phase-10/WP3_Verification.md).
+
+## Phase 10 WP4
+
+Browser only. Dexie DawaTrackTrust v2 adds six stores to the WP3 profile and grant database. Preserve both schema declarations. Install the generated assets and worker together. No MySQL migration or seed. See the [index map, upgrade and recovery notes](../Phase-10/WP4_Verification.md).
