@@ -58,3 +58,7 @@ One offline_user_provisions row per registered Device and membership. Composite 
 ## Phase 10 WP4
 
 Browser only. Dexie DawaTrackTrust v2 adds six stores to the WP3 profile and grant database. Preserve both schema declarations. Install the generated assets and worker together. No MySQL migration or seed. See the [index map, upgrade and recovery notes](../Phase-10/WP4_Verification.md).
+
+## Phase 10 WP5
+
+device_sync_cursors has one row per registered Device and generation, with a scoped Device FK and a check that acknowledgement never exceeds delivery. WP5 leaves last_pushed_client_sequence alone. A Device row cannot establish a membership's local coverage. Dexie v3 adds downloads and pages, retaining v1 and v2 stores. See [WP5](../Phase-10/WP5_Verification.md).

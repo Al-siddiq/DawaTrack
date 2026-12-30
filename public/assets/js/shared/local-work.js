@@ -6,7 +6,7 @@ const decoder = new TextDecoder();
 const uuid = () => crypto.randomUUID();
 const uuidV4 = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const maxSequence = 18446744073709551615n;
-const views = { stock: 'inventory.view', debt: 'debt.view', bill: 'debt.view', customer: 'customer.view', money: 'financial.view' };
+const views = { product: 'inventory.view', stock: 'inventory.view', debt: 'debt.view', bill: 'debt.view', customer: 'customer.view', money: 'financial.view' };
 
 export async function storageStatus(request = false) {
     const storage = navigator.storage;
@@ -54,6 +54,7 @@ export function localWork(session, current) {
                 if (writing && expired) throw Error('Connect to check your access before saving.');
                 const head = await store.coverage.get(profile);
                 const base = head ? await unpack(head, 'coverage') : null;
+                if (base && (await store.profiles.get(profile)).refreshRequired) base.suspended = true;
                 const result = await work(base, expired);
                 if (writing && await readOnly(grant)) throw Error('Check your access online.');
                 active();
@@ -67,18 +68,23 @@ export function localWork(session, current) {
         }
     }
     function ready(base) {
-        requireFact(base && base.marker === grant.marker && uuidV4(base.generation));
+        requireFact(base && !base.suspended && base.marker === grant.marker && uuidV4(base.generation));
     }
     function allow(kind, base) {
         ready(base);
         requireFact(Object.hasOwn(views, kind) && has(views[kind]));
-        requireFact(kind === 'stock' ? !base.stock : !base.cash);
+        requireFact(['product', 'stock'].includes(kind) ? !base.stock : !base.cash);
         if (kind === 'debt' || kind === 'bill') requireFact(has('customer.view'));
     }
 
     // Internal handoff for a complete, scoped snapshot only. WP5 owns its network source.
     async function replaceBase(snapshot) {
         const input = structuredClone(snapshot);
+        await capacity();
+        return transaction([store.base, store.outbox, store.overlay, store.counters], false, base => install(input, base));
+    }
+
+    async function install(input, previous) {
         requireFact(input.complete === true && input.profile === profile && input.device === device &&
             input.marker === grant.marker && uuidV4(input.generation) && typeof input.stock === 'boolean' &&
             typeof input.cash === 'boolean' && typeof input.cursor === 'string' && /^(0|[1-9]\d*)$/.test(input.cursor) &&
@@ -86,38 +92,193 @@ export function localWork(session, current) {
             Array.isArray(input.covered) && input.covered.every(uuidV4));
         const excluded = input.excluded ?? [];
         requireFact(Array.isArray(excluded) && excluded.every(uuidV4));
-        await capacity();
         const { generation, marker, cursor, asOf, stock, cash, covered } = input;
-        return transaction([store.base, store.outbox, store.overlay, store.counters], false, async previous => {
-            if (previous) {
-                requireFact(previous.generation === generation && BigInt(previous.cursor) <= BigInt(cursor));
-            }
-            const counter = await store.counters.get(device);
-            requireFact(typeof input.lastSequence === 'string' && /^(0|[1-9]\d*)$/.test(input.lastSequence));
-            const floor = BigInt(input.lastSequence);
-            requireFact(floor <= maxSequence);
-            if (!counter || BigInt(counter.last) < floor) await store.counters.put({ device, last: floor.toString() });
-            const meta = { generation, marker, cursor, asOf, stock, cash,
-                covered: [...new Set([...(previous?.covered ?? []), ...covered])],
-                excluded: [...new Set([...(previous?.excluded ?? []), ...excluded])] };
+        if (previous) {
+            requireFact(previous.generation === generation && BigInt(previous.cursor) <= BigInt(cursor));
+        }
+        const counter = await store.counters.get(device);
+        requireFact(typeof input.lastSequence === 'string' && /^(0|[1-9]\d*)$/.test(input.lastSequence));
+        const floor = BigInt(input.lastSequence);
+        requireFact(floor <= maxSequence);
+        if (!counter || BigInt(counter.last) < floor) await store.counters.put({ device, last: floor.toString() });
+        const meta = { generation, marker, cursor, asOf, stock, cash,
+            covered: [...new Set([...(previous?.covered ?? []), ...covered])],
+            excluded: [...new Set([...(previous?.excluded ?? []), ...excluded])] };
+        if (!input.token || input.full) {
             await store.base.where('profile').equals(profile).delete();
-            for (const row of input.rows) {
-                const { kind, id } = row;
-                allow(kind, meta);
-                requireFact(kind === 'money' ? ['CASH', 'TRANSFER'].includes(id) : uuidV4(id));
-                let value;
-                if (kind === 'customer') {
-                    requireFact(typeof row.name === 'string');
-                    value = { name: row.name };
-                    if (has('customer.private')) Object.assign(value, { phone: row.phone, notes: row.notes });
-                } else {
-                    const scale = kind === 'stock' ? 4 : 2;
-                    value = { amount: decimal(signed(row.amount, scale), scale) };
-                }
-                await store.base.add({ profile, kind, id, box: await pack(value, 'base', kind, id) });
+        } else {
+            const kinds = { products: ['product', 'stock'], customers: ['customer'], bills: ['bill', 'debt'] };
+            for (const kind of ['branding', ...Object.keys(input.groups).flatMap(group => kinds[group])]) {
+                await store.base.where('[profile+kind+id]').between(
+                    [profile, kind, Dexie.minKey], [profile, kind, Dexie.maxKey]).delete();
             }
-            await store.coverage.put({ profile, box: await pack(meta, 'coverage') });
-            await rebuildInside(meta);
+        }
+        if (input.token) {
+            meta.token = input.token;
+            meta.ack = true;
+            await store.base.add({ profile, kind: 'branding', id: profile,
+                box: await pack(input.branding, 'base', 'branding', profile) });
+        }
+        for await (const row of input.rows) {
+            const { kind, id } = row;
+            allow(kind, meta);
+            requireFact(kind === 'money' ? ['CASH', 'TRANSFER'].includes(id) : uuidV4(id));
+            let value;
+            if (kind === 'product') {
+                requireFact(typeof row.name === 'string' && typeof row.unit === 'string');
+                value = { name: row.name, unit: row.unit, price: decimal(units(row.price, 2), 2), version: row.version };
+            } else if (kind === 'customer') {
+                requireFact(typeof row.name === 'string');
+                value = { name: row.name };
+                if (row.status) value.status = row.status;
+                if (has('customer.private')) Object.assign(value, { phone: row.phone, notes: row.notes });
+            } else {
+                const scale = kind === 'stock' ? 4 : 2;
+                value = { amount: decimal(signed(row.amount, scale), scale) };
+                if (kind === 'bill') Object.assign(value, { customer: row.customer, due_date: row.due_date,
+                    original_amount: row.original_amount, collected_amount: row.collected_amount, adjustment_delta: row.adjustment_delta });
+            }
+            await store.base.add({ profile, kind, id, box: await pack(value, 'base', kind, id) });
+        }
+        meta.count = await store.base.where('profile').equals(profile).count();
+        await store.coverage.put({ profile, box: await pack(meta, 'coverage') });
+        await rebuildInside(meta);
+    }
+
+    // Each response consumes exactly the continuation that requested it, including across tabs.
+    async function progress(base) {
+        const row = await store.downloads.get(profile);
+        const stage = row ? await unpack(row, 'download') : null;
+        const valid = base?.marker === grant.marker && !base.suspended &&
+            await store.base.where('profile').equals(profile).count() === base.count;
+        if (valid && base.ack) return { action: 'acknowledge', token: base.token };
+        if (stage?.marker === grant.marker && (stage.full || valid)) return stage;
+        if (valid && base.token) return { action: 'pull', token: base.token, groups: {} };
+        return { action: 'bootstrap', token: null, groups: {}, full: true };
+    }
+
+    const nextDownload = () => transaction([store.downloads, store.base], false, async (base, expired) => {
+        requireFact(!expired);
+        const { action, token } = await progress(base);
+        return { action, token };
+    });
+
+    async function clearStage() {
+        await store.pages.where('profile').equals(profile).delete();
+        await store.downloads.delete(profile);
+    }
+
+    async function applyDownload(request, page) {
+        return transaction([store.downloads, store.pages, store.base, store.outbox, store.overlay, store.counters],
+            true, async base => {
+                const previous = await progress(base);
+                requireFact(request.action === previous.action && request.token === previous.token);
+                if (page === null) {
+                    await clearStage();
+                    if (base) await store.coverage.put({ profile, box: await pack({ ...base, suspended: true }, 'coverage') });
+                    return;
+                }
+                if (request.action === 'acknowledge') {
+                    requireFact(page.acknowledged === base.cursor);
+                    await store.coverage.put({ profile, box: await pack({ ...base, ack: false }, 'coverage') });
+                    return;
+                }
+                requireFact(page.marker === grant.marker && page.profile === profile && page.device === device &&
+                    uuidV4(page.generation) && typeof page.token === 'string' && page.token.length > 0 &&
+                    typeof page.complete === 'boolean' && Array.isArray(page.rows) && page.rows.length <= 50 &&
+                    typeof page.cash === 'boolean' && typeof page.stock === 'boolean');
+                if (base && base.generation !== page.generation) throw Error('Check saved work online before downloading again.');
+                if (request.action === 'bootstrap') await clearStage();
+                const { groups, full = false } = previous;
+                if (!page.complete) {
+                    if (page.group !== null) {
+                        const group = page.group;
+                        requireFact(['products', 'customers', 'bills'].includes(group));
+                        if (page.reset) {
+                            await store.pages.where('[profile+group]').equals([profile, group]).delete();
+                            groups[group] = 0;
+                        }
+                        requireFact(Number.isSafeInteger(groups[group]));
+                        const index = groups[group]++;
+                        await store.pages.add({ profile, group, index,
+                            box: await pack(page.rows, 'page', grant.marker, group, index) });
+                    }
+                    const stage = { action: 'pull', marker: grant.marker, token: page.token, groups, full };
+                    await store.downloads.put({ profile, box: await pack(stage, 'download') });
+                    return;
+                }
+
+                requireFact(page.group === null && page.branding?.name && page.rows.length === 0);
+                if (full) {
+                    if (has('inventory.view') && !page.stock) requireFact(groups.products);
+                    if (has('customer.view') && !page.cash) {
+                        requireFact(groups.customers);
+                        if (has('debt.view')) requireFact(groups.bills);
+                    }
+                } else {
+                    ready(base);
+                    requireFact(base.stock === page.stock && base.cash === page.cash);
+                }
+                // A current aggregate can include an unconfirmed local command. Until receipts
+                // can certify inclusion, never stack a pending projection on top of it.
+                if (await store.outbox.where('profile').equals(profile).count()) {
+                    throw Error('Check your unsent work online before replacing these records.');
+                }
+                await install({ ...page, full, groups, covered: [], rows: stagedRows(groups) }, base);
+                await clearStage();
+            });
+    }
+
+    // Decrypt one page at a time. Only per-customer debt totals span bill pages.
+    async function* stagedRows(groups) {
+        const totals = new Map();
+        for (const [group, count] of Object.entries(groups)) {
+            for (let index = 0; index < count; index++) {
+                const chunk = await store.pages.get([profile, group, index]);
+                const rows = await unpack(chunk, 'page', grant.marker, group, index);
+                for (const row of rows) {
+                    if (group === 'products') {
+                        yield { ...row, kind: 'product' };
+                        if (row.quantity !== null) yield { kind: 'stock', id: row.id, amount: row.quantity };
+                    } else if (group === 'customers') {
+                        yield { ...row, kind: 'customer' };
+                    } else {
+                        requireFact(uuidV4(row.customer));
+                        totals.set(row.customer, (totals.get(row.customer) ?? 0n) + units(row.amount, 2, true));
+                        yield { ...row, kind: 'bill' };
+                    }
+                }
+            }
+        }
+        for (const [id, amount] of totals) yield { kind: 'debt', id, amount: decimal(amount, 2) };
+    }
+
+    async function prepared() {
+        return transaction([store.base], false, async (base, expired) => {
+            if (!base?.token || base.marker !== grant.marker || base.suspended) return null;
+            ready(base);
+            requireFact(await store.base.where('profile').equals(profile).count() === base.count);
+            const brand = await store.base.get([profile, 'branding', profile]);
+            const kinds = [];
+            if (!base.stock && has('inventory.view')) kinds.push('product');
+            if (!base.cash && has('customer.view')) {
+                kinds.push('customer');
+                if (has('debt.view')) kinds.push('bill');
+            }
+            return { kinds, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
+                asOf: base.asOf, pendingAck: base.ack };
+        });
+    }
+
+    async function records(kind, after = '') {
+        return transaction([store.base], false, async (base, expired) => {
+            allow(kind, base);
+            requireFact(['product', 'customer', 'bill'].includes(kind));
+            const rows = await store.base.where('[profile+kind+id]').between(
+                [profile, kind, after], [profile, kind, Dexie.maxKey], false, false).limit(50).toArray();
+            const items = [];
+            for (const row of rows) items.push({ id: row.id, ...await unpack(row, 'base', kind, row.id) });
+            return { items, asOf: base.asOf, stale: true, readOnly: expired };
         });
     }
 
@@ -286,7 +447,7 @@ export function localWork(session, current) {
     }
 
     return {
-        saveDraft, readDraft, confirm, balance, replaceBase,
+        saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

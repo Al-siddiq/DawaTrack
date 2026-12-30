@@ -148,3 +148,7 @@ After all WP1/WP2 migrations: `2026-11-16-100000_AddPhaseSevenStockVarianceForei
 ## Phase 10 WP3
 
 2026-12-30-100000 CreateOfflineUserProvisions — [paired SQL](sql/phase-10/20261230_100000_offline_user_provisions.sql). Apply once after registered_devices and tenant_memberships, using either migrations or SQL. Inspect the parent index on interrupted DDL. Down refuses populated grants.
+
+## Phase 10 WP5
+
+2026-12-30-110000 CreateDeviceSyncCursors — [paired SQL](sql/phase-10/20261230_110000_device_sync_cursors.sql). Install once after WP3 and the Phase 7 scoped Device key. Requires sync_generations. Use either CI4 migration or SQL. Rollback refuses populated progress. [Verification and recovery](../Phase-10/WP5_Verification.md).

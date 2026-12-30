@@ -84,8 +84,34 @@ final class OfflineTrust
                 $markers[] = self::marker($row);
             }
         }
-        return ['markers' => $markers, 'server_time' => UtcTimestamp::now(),
-            'ends_at' => (new AccessGate($this->db))->evaluate($context->tenantId, $context->shopId)->endsAt];
+        $plan = (new AccessGate($this->db))->evaluate($context->tenantId, $context->shopId);
+        if (in_array($plan->mode, ['BLOCKED', 'CLOSED'], true)) {
+            throw new ApiException($plan->mode, $plan->message, 403);
+        }
+        return ['markers' => $markers, 'server_time' => UtcTimestamp::now(), 'ends_at' => $plan->endsAt];
+    }
+
+    public function downloadScope(ShopContext $context, ?string $cookie, string $id, string $marker): array
+    {
+        $device = $this->device($context, $cookie, true);
+        $row = $this->db->table('offline_user_provisions')->where([
+            'tenant_id' => $context->tenantId, 'shop_id' => $context->shopId,
+            'registered_device_id' => $device['id'], 'membership_id' => $context->membershipId,
+            'user_id' => $context->userId, 'public_id' => $id, 'status' => 'ACTIVE',
+        ])->get()->getRowArray();
+        if (!$row || self::marker($row) !== $marker || $row['offline_authorized_until'] <= UtcTimestamp::now()) {
+            throw new ApiException('PROVISION_CHANGED', 'Check your offline PIN settings online.', 409);
+        }
+        $member = $this->db->table('tenant_memberships')->where('id', $context->membershipId)->get()->getRowArray();
+        $codes = $this->db->table('membership_permission_grants')->where([
+            'membership_id' => $context->membershipId, 'tenant_id' => $context->tenantId, 'revoked_at' => null,
+        ])->get()->getResultArray();
+        $rights = $this->rights($member, array_column($codes, 'permission_code'));
+        if (!hash_equals($row['permissions_snapshot_hash'], hash('sha256', json_encode($rights, JSON_THROW_ON_ERROR), true))
+            || !$this->db->table('users')->where(['id' => $context->userId, 'active' => 1, 'deleted_at' => null])->countAllResults()) {
+            throw new ApiException('PROVISION_CHANGED', 'Check your access online.', 409);
+        }
+        return [$device, $rights['permissions']];
     }
 
     private static function marker(array $row): string

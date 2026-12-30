@@ -85,3 +85,9 @@ The read-only `GET /api/v1/shop/reports/sales` endpoint accepts `period=TODAY|TH
 ## Phase 10 WP3
 
 Under /api/v1/shop/sync, POST provision accepts password, POST renew accepts password and provision_id. Both require the original Shield session, current password, CSRF, registered Device cookie and full Shop access. Combined limit five requests per five minutes per identity. Response contains a private profile_key, protected evidence, server_time, version, rights and until. Never log or cache the response. GET status returns opaque valid version markers on this installation and current plan boundary. Status may restrict, never extend. No PIN or supplied Shop identity is accepted. See [WP3](../Phase-10/WP3_Verification.md).
+
+## Phase 10 WP5
+
+Authenticated CSRF-protected POST endpoints under /api/v1/shop/sync share a separate 60-request per minute download budget. Use the standard private JSON envelope. Send provision_id, marker and token. Use null token for bootstrap. Send the returned opaque token unchanged to pull until complete. Apply the final result atomically before acknowledge. A later incremental pull starts from the stored delivery token. Never construct positions on the client.
+
+The response identifies the provision, marker, Device, generation and blind restrictions. Each intermediate page has group, reset, rows and token. An empty page may still require another pull. Only complete=true includes the certified cursor, lastSequence, branding and asOf. Acknowledge returns acknowledged as a decimal string. A lost response permits repeating the same delivery token. GET status adds view, an opaque invalidation marker. See [WP5 recovery](../Phase-10/WP5_Verification.md).
