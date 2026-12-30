@@ -1,4 +1,5 @@
 import { apiRequest } from '../api/http-client.js';
+import { storageStatus } from '../shared/local-work.js';
 import { setup } from '../shared/offline-trust.js';
 
 const { h, ref } = window.Vue;
@@ -19,6 +20,7 @@ export const OfflinePin = {
             busy.value = true;
             message.value = 'Checking your account…';
             try {
+                const storage = storageStatus(true);
                 const work = setup(props.scope, alias.value, password.value, pin.value, async (id, secret) => {
                     const result = await apiRequest('/api/v1/shop/sync/' + (id ? 'renew' : 'provision'), {
                         method: 'POST', body: JSON.stringify({ password: secret, provision_id: id }),
@@ -27,7 +29,9 @@ export const OfflinePin = {
                 });
                 form.reset();
                 await work;
-                message.value = 'Your PIN is saved. You still need internet to record sales.';
+                const { persistent } = await storage;
+                message.value = 'Your PIN is saved. You still need internet to record sales.' +
+                    (persistent ? '' : ' This browser may remove saved data if space runs low.');
             } catch (error) {
                 message.value = (error.name === 'Error' || (error.code && error.status)) ? error.message :
                     'Could not confirm your PIN. Check this device online. Do not clear your saved data.';

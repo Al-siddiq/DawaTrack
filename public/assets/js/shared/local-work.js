@@ -1,0 +1,292 @@
+import { db, open, seal, readOnly } from './offline-trust.js';
+import { decimal, effects, permitted, requireFact, units } from './working-balances.js';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const uuid = () => crypto.randomUUID();
+const uuidV4 = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+const maxSequence = 18446744073709551615n;
+const views = { stock: 'inventory.view', debt: 'debt.view', bill: 'debt.view', customer: 'customer.view', money: 'financial.view' };
+
+export async function storageStatus(request = false) {
+    const storage = navigator.storage;
+    let persistent = false, remaining = null;
+    try {
+        persistent = Boolean(await storage?.persisted?.());
+        if (!persistent && request) persistent = Boolean(await storage?.persist?.());
+        const estimate = await storage?.estimate?.();
+        if (Number.isFinite(estimate?.quota) && Number.isFinite(estimate.usage)) {
+            remaining = Math.max(0, estimate.quota - estimate.usage);
+        }
+    } catch { /* Unsupported storage estimates do not prove a write succeeded or failed. */ }
+    return { persistent, remaining };
+}
+
+// One instance per unlocked session. Never place a key or repository on window.
+export function localWork(session, current) {
+    const { key, grant } = session;
+    const { id: profile, device, rights } = grant;
+    const store = db();
+    const has = code => rights.permissions.includes(code);
+    const binding = parts => JSON.stringify([location.origin, profile, device, ...parts]);
+    const pack = (value, ...parts) => Dexie.waitFor(seal(key, encoder.encode(JSON.stringify(value)), binding(parts)));
+    const unpack = async (row, ...parts) => JSON.parse(decoder.decode(
+        await Dexie.waitFor(open(key, row.box, binding(parts)))));
+    function active() {
+        if (!current()) throw Error('Unlock your profile again.');
+    }
+
+    async function capacity() {
+        const space = await storageStatus();
+        if (space.remaining === 0) throw Error('This record was not saved. Free space outside the shop app.');
+    }
+
+    async function transaction(tables, writing, work) {
+        active();
+        if (writing) {
+            // Keep a clock rollback recorded even when the business transaction aborts.
+            if (await readOnly(grant)) throw Error('Connect to check your access before saving.');
+            await capacity();
+        }
+        try {
+            return await store.transaction('rw', [store.profiles, store.coverage, ...tables], async () => {
+                const expired = await readOnly(grant);
+                if (writing && expired) throw Error('Connect to check your access before saving.');
+                const head = await store.coverage.get(profile);
+                const base = head ? await unpack(head, 'coverage') : null;
+                const result = await work(base, expired);
+                if (writing && await readOnly(grant)) throw Error('Check your access online.');
+                active();
+                return result;
+            });
+        } catch (error) {
+            if (error.name === 'QuotaExceededError' || error.inner?.name === 'QuotaExceededError') {
+                throw Error('This record was not saved. Keep this page open and free space outside the shop app.');
+            }
+            throw error;
+        }
+    }
+    function ready(base) {
+        requireFact(base && base.marker === grant.marker && uuidV4(base.generation));
+    }
+    function allow(kind, base) {
+        ready(base);
+        requireFact(Object.hasOwn(views, kind) && has(views[kind]));
+        requireFact(kind === 'stock' ? !base.stock : !base.cash);
+        if (kind === 'debt' || kind === 'bill') requireFact(has('customer.view'));
+    }
+
+    // Internal handoff for a complete, scoped snapshot only. WP5 owns its network source.
+    async function replaceBase(snapshot) {
+        const input = structuredClone(snapshot);
+        requireFact(input.complete === true && input.profile === profile && input.device === device &&
+            input.marker === grant.marker && uuidV4(input.generation) && typeof input.stock === 'boolean' &&
+            typeof input.cash === 'boolean' && typeof input.cursor === 'string' && /^(0|[1-9]\d*)$/.test(input.cursor) &&
+            BigInt(input.cursor) <= maxSequence && Number.isFinite(Date.parse(input.asOf)) &&
+            Array.isArray(input.covered) && input.covered.every(uuidV4));
+        const excluded = input.excluded ?? [];
+        requireFact(Array.isArray(excluded) && excluded.every(uuidV4));
+        await capacity();
+        const { generation, marker, cursor, asOf, stock, cash, covered } = input;
+        return transaction([store.base, store.outbox, store.overlay, store.counters], false, async previous => {
+            if (previous) {
+                requireFact(previous.generation === generation && BigInt(previous.cursor) <= BigInt(cursor));
+            }
+            const counter = await store.counters.get(device);
+            requireFact(typeof input.lastSequence === 'string' && /^(0|[1-9]\d*)$/.test(input.lastSequence));
+            const floor = BigInt(input.lastSequence);
+            requireFact(floor <= maxSequence);
+            if (!counter || BigInt(counter.last) < floor) await store.counters.put({ device, last: floor.toString() });
+            const meta = { generation, marker, cursor, asOf, stock, cash,
+                covered: [...new Set([...(previous?.covered ?? []), ...covered])],
+                excluded: [...new Set([...(previous?.excluded ?? []), ...excluded])] };
+            await store.base.where('profile').equals(profile).delete();
+            for (const row of input.rows) {
+                const { kind, id } = row;
+                allow(kind, meta);
+                requireFact(kind === 'money' ? ['CASH', 'TRANSFER'].includes(id) : uuidV4(id));
+                let value;
+                if (kind === 'customer') {
+                    requireFact(typeof row.name === 'string');
+                    value = { name: row.name };
+                    if (has('customer.private')) Object.assign(value, { phone: row.phone, notes: row.notes });
+                } else {
+                    const scale = kind === 'stock' ? 4 : 2;
+                    value = { amount: decimal(signed(row.amount, scale), scale) };
+                }
+                await store.base.add({ profile, kind, id, box: await pack(value, 'base', kind, id) });
+            }
+            await store.coverage.put({ profile, box: await pack(meta, 'coverage') });
+            await rebuildInside(meta);
+        });
+    }
+
+    function validate(entry, base) {
+        ready(base);
+        const p = entry.payload;
+        requireFact(permitted(entry.type, rights, base));
+        if (entry.type === 'customer.credit_create') requireFact(permitted('sale.complete', rights, base));
+        if (entry.type === 'debt.collect' && p.allocation_mode === 'EXPLICIT') requireFact(has('debt.payment.allocate'));
+        if (entry.type === 'sale.complete') {
+            for (const item of p.items) {
+                units(item.observed_price, 2);
+                requireFact(item.unit_selling_price === item.observed_price || has('sale.price_override'));
+            }
+        }
+        if (entry.type === 'customer.credit_create' && ('notes' in p || 'phone' in p)) requireFact(has('customer.private'));
+    }
+
+    async function saveDraft(entries, previous = null) {
+        const items = structuredClone(entries);
+        const id = previous?.id ?? uuid();
+        const revision = previous?.revision ?? 0;
+        requireFact(uuidV4(id) && Array.isArray(items) && items.length > 0);
+        return transaction([store.drafts], true, async base => {
+            for (const entry of items) validate(entry, base);
+            const prior = await store.drafts.get([profile, id]);
+            if (prior) await draftItems(prior);
+            requireFact(!prior?.slip && (prior?.revision ?? 0) === revision);
+            const next = revision + 1;
+            await store.drafts.put({ profile, id, revision: next, box: await pack({ items, rights }, 'draft', id, next) });
+            return { id, revision: next };
+        });
+    }
+
+    async function draftItems(draft) {
+        const { items, rights: original } = await unpack(draft, 'draft', draft.id, draft.revision);
+        requireFact(original.owner === rights.owner && original.permissions.every(has));
+        return items;
+    }
+
+    async function readDraft({ id, revision }) {
+        return transaction([store.drafts], false, async (base, expired) => {
+            const draft = await store.drafts.get([profile, id]);
+            requireFact(draft && draft.revision === revision && !draft.slip);
+            const entries = await draftItems(draft);
+            for (const entry of entries) validate(entry, base);
+            return { entries, asOf: base.asOf, stale: true, readOnly: expired };
+        });
+    }
+
+    async function writeEffects(command, deltas) {
+        const id = command.operation_id;
+        await store.overlay.add({ profile, id, box: await pack(deltas, 'effect', id) });
+    }
+
+    async function confirm({ id, revision }) {
+        return transaction([store.drafts, store.counters, store.outbox, store.overlay, store.grants], true, async base => {
+            ready(base);
+            const draft = await store.drafts.get([profile, id]);
+            requireFact(draft && draft.revision === revision);
+            const entries = await draftItems(draft);
+            for (const entry of entries) validate(entry, base);
+            if (draft.slip) {
+                requireFact(draft.slip.operations.every(op => !base.excluded.includes(op)));
+                return { ...draft.slip, pending: !base.covered.includes(draft.slip.reference) };
+            }
+            const pair = entries[0].type === 'customer.credit_create';
+            requireFact(pair ? entries.length === 2 && entries[1].type === 'sale.complete' : entries.length === 1);
+            requireFact(await store.grants.get([profile, grant.version]));
+            const counter = await store.counters.get(device);
+            requireFact(counter);
+            let last = BigInt(counter.last);
+            const ids = entries.map(uuid), resources = entries.map(uuid);
+            const now = new Date();
+            for (const [i, entry] of entries.entries()) {
+                const payload = entry.payload;
+                const deps = new Set(entry.depends_on ?? []);
+                if (pair && i === 0) payload.linked_sale_operation_id = ids[1];
+                if (pair && i === 1) {
+                    payload.customer_public_id = resources[0];
+                    deps.add(ids[0]);
+                }
+                if (entry.type === 'sale.complete') {
+                    payload.items.forEach((line, index) => Object.assign(line, { public_id: uuid(), line_number: index + 1 }));
+                }
+                if (entry.type === 'intake.receive') {
+                    payload.items.forEach((line, index) => { line.line_number = index + 1; });
+                }
+                if (entry.type === 'debt.collect') {
+                    for (const bill of payload.reviewed_bills) if (bill.sale_operation_id) deps.add(bill.sale_operation_id);
+                }
+                for (const dep of deps) {
+                    const prior = await store.outbox.get(dep);
+                    requireFact(uuidV4(dep) && prior?.profile === profile && prior.device === device &&
+                        (base.covered.includes(dep) || await store.overlay.get(dep)));
+                }
+                requireFact(++last <= maxSequence);
+                const command = {
+                    protocol: 1, version: 1, type: entry.type, payload,
+                    operation_id: ids[i], resource_id: resources[i], depends_on: [...deps].sort(),
+                    generation: base.generation, device_id: device, provision_id: profile,
+                    provision_version: grant.version, client_sequence: last.toString(),
+                    client_occurred_at: now.toISOString().replace('T', ' ').replace('Z', '000'),
+                    device_local_offset_minutes: -now.getTimezoneOffset(),
+                };
+                const deltas = effects(command);
+                if (pair && i === 1) requireFact(deltas.some(delta => delta.kind === 'debt'));
+                await store.outbox.add({ id: ids[i], device, profile, sequence: command.client_sequence,
+                    box: await pack(command, 'command', ids[i], command.client_sequence) });
+                await writeEffects(command, deltas);
+            }
+            await store.counters.put({ device, last: last.toString() });
+            const slip = { reference: ids.at(-1), operations: ids, pending: true };
+            await store.drafts.update([profile, id], { slip });
+            return slip;
+        });
+    }
+
+    async function rebuildInside(base) {
+        ready(base);
+        const included = new Set(base.covered);
+        const excluded = new Set(base.excluded);
+        await store.overlay.where('profile').equals(profile).delete();
+        const rows = await store.outbox.where('profile').equals(profile).toArray();
+        rows.sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1);
+        for (const row of rows) {
+            if (included.has(row.id) || excluded.has(row.id)) continue;
+            const command = await unpack(row, 'command', row.id, row.sequence);
+            requireFact(command.generation === base.generation && command.device_id === device);
+            if (command.depends_on.some(id => excluded.has(id))) {
+                excluded.add(row.id);
+                continue;
+            }
+            await writeEffects(command, effects(command));
+        }
+    }
+
+    function signed(text, scale) {
+        return text.startsWith('-') ? -units(text.slice(1), scale, true) : units(text, scale);
+    }
+
+    async function balance(kind, id) {
+        return transaction([store.base, store.overlay], false, async (base, expired) => {
+            allow(kind, base);
+            const row = await store.base.get([profile, kind, id]);
+            const value = row ? await unpack(row, 'base', kind, id) : null;
+            const refs = [];
+            const scale = kind === 'stock' ? 4 : 2;
+            let delta = 0n, name, provisional = false;
+            for (const effect of await store.overlay.where('profile').equals(profile).toArray()) {
+                for (const item of await unpack(effect, 'effect', effect.id)) {
+                    if (item.id === id && kind === 'debt' && item.kind === 'customer') provisional = true;
+                    if (item.kind !== kind || item.id !== id) continue;
+                    if (kind === 'bill' && item.origin) provisional = true;
+                    if (kind === 'customer') name = item.name;
+                    else delta += signed(item.delta, scale);
+                    if (refs.at(-1) !== effect.id) refs.push(effect.id);
+                }
+            }
+            const info = { asOf: base.asOf, stale: true, readOnly: expired, pending: refs };
+            if (kind === 'customer') return { ...info, customer: value ?? (name ? { name } : null) };
+            const confirmed = value?.amount ?? null;
+            return { ...info, confirmed, pendingChange: decimal(delta, scale),
+                working: confirmed === null ? (provisional ? decimal(delta, scale) : null) : decimal(signed(confirmed, scale) + delta, scale) };
+        });
+    }
+
+    return {
+        saveDraft, readDraft, confirm, balance, replaceBase,
+        rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
+    };
+}

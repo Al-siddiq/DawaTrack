@@ -1,12 +1,20 @@
-// No Shop records in this schema. Keep evidence by version for later recovery.
+// Additive upgrades only. Preserve grants by version for recovery.
 const utf8 = new TextEncoder();
 const clock = value => Date.parse(value.replace(' ', 'T') + 'Z');
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dt-profile-lock') : null;
 let database;
-function db() {
+export function db() {
     if (!database) {
         database = new window.Dexie('DawaTrackTrust');
         database.version(1).stores({ profiles: 'id,scope', grants: '[id+version]' });
+        database.version(2).stores({
+            coverage: 'profile',
+            base: '[profile+kind+id],profile',
+            drafts: '[profile+id],profile',
+            counters: 'device',
+            outbox: 'id,&[device+sequence],profile',
+            overlay: 'id,profile',
+        });
     }
     return database;
 }
@@ -26,13 +34,13 @@ function dataKey(bytes) {
     return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
-async function seal(key, bytes, binding) {
+export async function seal(key, bytes, binding) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(binding) }, key, bytes);
     return { iv, cipher };
 }
 
-function open(key, box, binding) {
+export function open(key, box, binding) {
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv, additionalData: utf8.encode(binding) }, key, box.cipher);
 }
 

@@ -1,3 +1,4 @@
+import { localWork } from '/assets/js/shared/local-work.js';
 import { profiles, unlock, readOnly, onLock, refreshTrust, lockOthers } from '/assets/js/shared/offline-trust.js';
 
 const form = document.querySelector('form');
@@ -60,6 +61,8 @@ form.onsubmit = async event => {
         const result = await unlock(account.value, value);
         if (attempt !== generation || document.hidden) return;
         session = result;
+        // Bind to this unlock only. No live Shop actions until data preparation and transport exist.
+        session.work = localWork(result, () => session === result && !document.hidden && !idle());
         lastActivity = performance.now();
         form.hidden = true;
         close.hidden = false;
