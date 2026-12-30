@@ -18,6 +18,16 @@ final class ControlScopeGuard
     /** Recheck authority under Tenant -> Shop -> membership locks, before domain locks. */
     public function lockRoots(ShopContext $context, array $permissions = []): array
     {
+        [$member, $access] = $this->lockForExchange($context, $permissions);
+        if (!$access->permitsMutation()) {
+            throw new ApiException($access->mode, $access->message, 403);
+        }
+        return $member;
+    }
+
+    /** Read-only plans may retrieve receipts. Callers must check mutation eligibility separately. */
+    public function lockForExchange(ShopContext $context, array $permissions): array
+    {
         if ($this->database->transDepth < 1) {
             throw new \LogicException('Control protection requires an owning transaction.');
         }
@@ -44,10 +54,10 @@ final class ControlScopeGuard
             }
         }
         $access = (new AccessGate($this->database))->evaluate($context->tenantId, $context->shopId);
-        if (!$access->permitsMutation()) {
+        if (!$access->permitsMutation() && $access->mode !== 'READ_ONLY') {
             throw new ApiException($access->mode, $access->message, 403);
         }
-        return $member;
+        return [$member, $access];
     }
 
     /** Roots must already be held. Scope matching permits disjoint CASH and STOCK controls. */

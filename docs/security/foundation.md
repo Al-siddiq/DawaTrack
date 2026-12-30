@@ -37,3 +37,7 @@ See [WP3 operational guide](../Phase-10/WP3_Verification.md). Protect the encryp
 ## Phase 10 WP5
 
 Continuations and deliveries are purpose-bound CI4 encrypted tokens. Recheck live scope and proof on each request. Keep tokens out of URLs and logs. Shared-browser status adds an opaque generation and blind-control marker. Known changes suspend older snapshots. A disconnected browser cannot discover new restrictions. Closing the profile clears rendered records and the downloaded logo. [WP5](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6
+
+The exchange rechecks current rights and encrypted historical grant evidence under scoped locks. Issuing a replacement after revocation advances the minimum supported version. Only the original account can submit or look up a frozen command. Unknown eligibility on a read-only plan is retained for review. No read-only business posting exception exists. Never log the assertion, raw envelope or PIN. Security and refusal Audit events use a generic reason and operation correlation. [WP6](../Phase-10/WP6_Verification.md).

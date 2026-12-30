@@ -127,3 +127,7 @@ The Owner verified the integration scenarios and accepted WP1–7. See the [Phas
 ## Phase 10 WP5
 
 DeviceController routes authenticated Shop downloads through OfflineTrust and Sync/Application/ShopDownload. Sync/Infrastructure/DownloadQuery reads selected fields and the existing debt balance projection. ChangeSequenceService supplies ordered positions. The Vue OfflinePin panel starts shared/download.js. Shared local-work.js owns encrypted staging and activation. The generic PWA unlock page reads the authorised snapshot. See [WP5](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6
+
+Sync/Domain/ExpenseEnvelope checks framing and computes the command hash. Sync/Application/OperationExchange owns receipt arbitration and transaction boundaries. MovementRecordingService shares the expense row, Audit and change publisher with online posting. ControlScopeGuard separates read-only exchange checks from mutation checks. In resources/js/shared, operation-sender.js schedules protected local-work.js jobs. download.js checks the queue before routine refresh. [WP6](../Phase-10/WP6_Verification.md).

@@ -1,41 +1,64 @@
 import { apiRequest } from '../api/http-client.js';
 import { storageStatus } from '../shared/local-work.js';
 import { download } from '../shared/download.js';
-import { setup, onLock } from '../shared/offline-trust.js';
+import { db, setup, onLock } from '../shared/offline-trust.js';
 
 const { h, ref, onUnmounted } = window.Vue;
 
 export const OfflinePin = {
-    props: { scope: String, disabled: Boolean },
+    props: { scope: String, disabled: Boolean, canCheck: Boolean },
     setup(props) {
         const busy = ref(false), message = ref('');
-        let controller;
-        const cancel = () => controller?.abort();
+        let controller, timeout;
+        const pending = ref(false), pilot = ref(false);
+        async function checkPending() {
+            const row = await db().profiles.where('scope').equals(props.scope).first();
+            if (!row) return;
+            pilot.value = row.expensePilot === true && !row.blocked;
+            const rows = await db().outbox.where('profile').equals(row.id).toArray();
+            const outcomes = await db().deliveries.bulkGet(rows.map(item => item.id));
+            pending.value = outcomes.some(item => !item?.terminal);
+        }
+        checkPending().catch(() => {});
+        const cancel = () => {
+            clearTimeout(timeout);
+            controller?.abort();
+        };
         const hide = () => { if (document.hidden) cancel(); };
         const off = onLock(cancel);
         document.addEventListener('visibilitychange', hide);
+        window.addEventListener('pagehide', cancel);
         onUnmounted(() => {
             cancel();
+            window.removeEventListener('pagehide', cancel);
             off();
             document.removeEventListener('visibilitychange', hide);
         });
         async function refresh(event) {
             event.preventDefault();
-            if (busy.value || props.disabled) return;
+            const sendOnly = event.submitter?.value === 'send';
+            const test = event.submitter?.value === 'test' && pilot.value;
+            if (busy.value || (props.disabled && !(props.canCheck && sendOnly))) return;
+            if (test && !window.confirm('Test shop only. Record one ₦1.00 transfer expense in the test database?')) return;
             const form = event.target;
             const code = form.elements.downloadPin.value;
             form.reset();
             busy.value = true;
+            cancel();
             controller = new AbortController();
+            timeout = setTimeout(cancel, 300000);
             message.value = 'Checking your PIN…';
             try {
-                await download(props.scope, code, controller.signal, text => { message.value = text; });
-                message.value = 'Shop records saved. Open the app without internet to view them. Sales still need internet.';
+                const review = await download(props.scope, code, controller.signal, text => { message.value = text; }, sendOnly, test);
+                message.value = review ? 'A saved record needs checking. Keep it on this phone.' :
+                    test ? 'The test expense was accepted. Check the test shop records.' :
+                    sendOnly ? 'No more records are waiting to send.' :
+                    'Shop records saved. Open the app without internet to view them. Sales still need internet.';
             } catch (error) {
                 message.value = error.name === 'Error' || error.status ? error.message :
                     'Download stopped. Keep your saved data. Connect and try again.';
             } finally {
-                controller = null;
+                checkPending().catch(() => {});
                 busy.value = false;
             }
         }
@@ -83,15 +106,19 @@ export const OfflinePin = {
                     field('Repeat PIN', 'repeat', digits),
                     h('button', { type: 'submit', class: 'ui-button' }, 'Save my PIN'),
                 ]),
-                h('form', { onSubmit: refresh }, [
-                h('fieldset', { disabled: props.disabled || busy.value }, [
+            ]),
+            h('form', { onSubmit: refresh }, [
+                h('fieldset', { disabled: busy.value || (props.disabled && !props.canCheck) }, [
                     h('legend', { class: 'fs-6' }, 'Save or refresh records on this phone'),
                     field('Your offline PIN', 'downloadPin', digits),
-                    h('button', { type: 'submit', class: 'ui-button' }, 'Download or refresh records'),
+                    h('button', { type: 'submit', disabled: props.disabled, class: 'ui-button' }, 'Download or refresh records'),
+                    pilot.value && !pending.value && !props.disabled && h('button', {
+                        type: 'submit', value: 'test', class: 'ui-button',
+                    }, 'Test shop only — record ₦1.00 transfer expense'),
+                    pending.value && h('button', { type: 'submit', value: 'send', class: 'ui-button' }, 'Check and send saved records'),
                 ]),
             ]),
             h('p', { role: 'status' }, message.value),
-            ]),
         ]);
     },
 };

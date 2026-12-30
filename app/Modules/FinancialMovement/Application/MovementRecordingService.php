@@ -13,7 +13,7 @@ use App\Modules\FinancialMovement\Infrastructure\{FinancialMovementRepository, F
 use App\Modules\Reconciliation\Application\CashControlGuard;
 use App\Modules\Sales\Application\CommercialAccess;
 use App\Modules\Sync\Application\ChangeSequenceService;
-use App\Modules\Sync\Domain\ChangeCommand;
+use App\Modules\Sync\Domain\{ChangeCommand, PublishedChange};
 use App\Modules\TenantShop\Infrastructure\ShopContext;
 use App\Support\UtcTimestamp;
 use CodeIgniter\Database\BaseConnection;
@@ -93,26 +93,56 @@ final class MovementRecordingService
             if (!hash_equals(ExpenseInput::fingerprint($command, $type), $input['review_fingerprint'])) {
                 throw new ApiException('FINANCIAL_REVIEW_STALE', 'The money record details changed. Review them again before saving.', 409);
             }
-            $now = UtcTimestamp::now();
-            $occurred = $command['occurred_at'] ?? $now;
-            $delta = $this->delta($command, $type);
-            (new FinancialMovementPostingParticipant($this->database))->append($context, [
-                'public_id' => $command['public_id'], 'movement_type' => $type, 'channel' => $command['channel'],
-                'amount_delta' => $delta, 'description' => $command['description'], 'external_reference' => $command['external_reference'],
-                'reversal_of_movement_id' => null, 'replacement_for_movement_id' => null,
-                'occurred_at' => $occurred, 'posted_at' => $now, 'created_at' => $now, 'correlation_id' => $this->request->requestId(),
-            ]);
-            $this->audit->append(new AuditAppendCommand(
-                AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId),
-                'financial_movement.recorded', AuditCategory::FINANCIAL, 'financial_movement', $command['public_id'], $command['description'],
-                ['movement_type' => $type, 'channel' => $command['channel'], 'amount_delta' => $delta,
-                    'command_fingerprint' => ExpenseInput::fingerprint($command, $type)],
-                occurrence: $command['occurred_at'] === null ? AuditOccurrence::serverNow() : AuditOccurrence::supplied($occurred),
-            ));
-            // Generation last: no further domain reads or writes after publication.
-            $this->changes->publish([new ChangeCommand($context->tenantId, $context->shopId, 'financial_movement', $command['public_id'])]);
+            $this->appendReviewed($context, $command, $type);
             return $command['public_id'];
         });
+    }
+
+    /** The sync owner holds authority, Device and receipt locks. Never open a second transaction. */
+    public function submitExpense(ShopContext $context, array $facts, int $device): PublishedChange|string
+    {
+        if ($this->database->transDepth !== 1) {
+            throw new \LogicException('Expense submission requires the receipt transaction.');
+        }
+        try {
+            $command = ExpenseInput::normalize($facts['payload'] + [
+                'public_id' => $facts['resource_id'], 'occurred_at' => $facts['client_occurred_at'],
+            ]);
+            $this->validateNew($context, $command);
+        } catch (ApiException $e) {
+            if (in_array($e->errorCode, ['VALIDATION_FAILED', 'CASH_CONTROL_ACTIVE', 'OPENING_CASH_REQUIRED'], true)) {
+                return $e->errorCode;
+            }
+            throw $e;
+        }
+        if ($this->database->table('financial_movements')->where('public_id', $command['public_id'])->countAllResults()) {
+            return 'FINANCIAL_IDENTITY_CONFLICT';
+        }
+        return $this->appendReviewed($context, $command, 'SHOP_EXPENSE', $device, $facts['operation_id']);
+    }
+
+    private function appendReviewed(ShopContext $context, array $command, string $type,
+        ?int $device = null, ?string $operation = null): PublishedChange
+    {
+        $now = UtcTimestamp::now();
+        $occurred = $command['occurred_at'] ?? $now;
+        $delta = $this->delta($command, $type);
+        (new FinancialMovementPostingParticipant($this->database))->append($context, [
+            'public_id' => $command['public_id'], 'movement_type' => $type, 'channel' => $command['channel'],
+            'amount_delta' => $delta, 'description' => $command['description'], 'external_reference' => $command['external_reference'],
+            'reversal_of_movement_id' => null, 'replacement_for_movement_id' => null,
+            'occurred_at' => $occurred, 'posted_at' => $now, 'created_at' => $now, 'correlation_id' => $this->request->requestId(),
+        ]);
+        $this->audit->append(new AuditAppendCommand(
+            $device === null ? AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId)
+                : AuditActor::tenantDevice($context->userId, $context->membershipId, $context->tenantId, $context->shopId, $device),
+            'financial_movement.recorded', AuditCategory::FINANCIAL, 'financial_movement', $command['public_id'], $command['description'],
+            ['movement_type' => $type, 'channel' => $command['channel'], 'amount_delta' => $delta,
+                'command_fingerprint' => ExpenseInput::fingerprint($command, $type)],
+            occurrence: $command['occurred_at'] === null ? AuditOccurrence::serverNow() : AuditOccurrence::supplied($occurred, $operation),
+        ));
+        // Generation last: no further domain reads or writes after publication.
+        return $this->changes->publish([new ChangeCommand($context->tenantId, $context->shopId, 'financial_movement', $command['public_id'], operationId: $operation)])[0];
     }
 
     /** Called inside CommercialAccess after its Tenant → Shop → active membership locks. */

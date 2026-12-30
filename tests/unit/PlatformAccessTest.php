@@ -196,7 +196,7 @@ final class PlatformAccessTest extends CIUnitTestCase
         }
     }
 
-    public function testScopedDownloadCatchUpAndAcknowledgement(): void
+    private function scopedDevice(): array
     {
         $db = $this->connection;
         $db->query('CREATE TABLE tenant_memberships (id, tenant_id, user_id, role, status)');
@@ -243,6 +243,119 @@ final class PlatformAccessTest extends CIUnitTestCase
         $audit = new AuditService($db, service('requestContext'));
         $access = new CommercialAccess($db, $audit);
         $trust = new OfflineTrust($db, $access, $audit);
+        return [$db, $context, $proof, $audit, $access, $trust];
+    }
+
+    public function testExpenseExchange(): void
+    {
+        [$db, $context, $proof, $audit, $access, $trust] = $this->scopedDevice();
+        $db->query("INSERT INTO membership_permission_grants VALUES (3,1,'financial.view',NULL),(3,1,'financial.record',NULL)");
+        $db->query('ALTER TABLE offline_user_provisions ADD COLUMN minimum_valid_version INTEGER DEFAULT 1');
+        $db->query('ALTER TABLE device_sync_cursors ADD COLUMN id INTEGER DEFAULT 1');
+        $db->query('ALTER TABLE device_sync_cursors ADD COLUMN last_pushed_client_sequence INTEGER DEFAULT 0');
+        $db->query('INSERT INTO device_sync_cursors (registered_device_id,sync_generation_id) VALUES (1,1)');
+        $db->query('CREATE TABLE financial_movements (public_id UNIQUE,tenant_id,shop_id,created_by_user_id,movement_type,
+            channel,amount_delta,description,external_reference,reversal_of_movement_id,replacement_for_movement_id,
+            occurred_at,posted_at,created_at,correlation_id)');
+        $db->query('CREATE TABLE sync_receipts (operation_id UNIQUE,tenant_id,shop_id,registered_device_id,
+            actor_user_id,actor_membership_id,offline_user_provision_id,provision_version,offline_authorized_until,
+            operation_type,payload_hash BLOB,client_sequence INTEGER,client_occurred_at,device_local_offset_minutes,
+            state,outcome_code,outcome_detail,resource_type,resource_public_id,server_accepted_at,completed_at,
+            sync_generation_id,created_at,updated_at,UNIQUE(registered_device_id,client_sequence))');
+        $request = service('requestContext');
+        $changes = new ChangeSequenceService($db, $request);
+        $service = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes,
+            new \App\Modules\FinancialMovement\Application\MovementRecordingService($db, $access, $audit, $changes, $request));
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($context, $proof, null);
+            $generation = $db->table('sync_generations')->get()->getRowArray()['generation_uuid'];
+            $make = fn ($n) => ['protocol' => 1, 'version' => 1, 'operation_id' => Uuid::v4(), 'resource_id' => Uuid::v4(),
+                'device_id' => $this->device, 'provision_id' => $grant['id'], 'provision_version' => '1',
+                'generation' => $generation, 'client_sequence' => (string) $n, 'device_local_offset_minutes' => 60,
+                'client_occurred_at' => $grant['server_time'], 'depends_on' => [], 'type' => 'money.expense',
+                'payload' => ['description' => 'Delivery', 'channel' => 'TRANSFER', 'amount' => '12.50']];
+            $raw = fn ($command) => json_encode(['command' => $command, 'grant_evidence' => $grant['evidence']]);
+            $parse = fn ($json) => \App\Modules\Sync\Domain\ExpenseEnvelope::read($json);
+            $send = fn ($cmd, $lookup = false) => $service->run($context, $proof, $parse($raw($cmd)), $lookup);
+            $one = $make(1);
+            $this->rejects(fn () => $send(['version' => 2] + $one), 422);
+            $this->rejects(fn () => $send(['generation' => Uuid::v4()] + $one), 409);
+            $this->rejects(fn () => $send(['provision_id' => Uuid::v4()] + $one), 409);
+            $this->rejects(fn () => $send(['extra' => 1] + $one), 422);
+            $this->rejects(fn () => $send(['device_id' => Uuid::v4()] + $one), 409);
+            $this->rejects(fn () => $parse(str_replace('12.50', '12.5', $raw($one))), 422);
+            $this->rejects(fn () => $parse(str_replace('"amount":', '"amount":"1.00","\u0061mount":', $raw($one))), 422);
+            $this->rejects(fn () => $parse(str_replace('"version":1', '"version":1,"version":1', $raw($one))), 422);
+            $this->rejects(fn () => $send($make(2)), 409);
+            $this->rejects(fn () => $send(['depends_on' => [Uuid::v4()]] + $one), 409);
+            self::assertSame('UNKNOWN', $send($one, true)['state']);
+            foreach (['INSERT ON sync_receipts', 'INSERT ON financial_movements', 'INSERT ON audit_events',
+                'INSERT ON sync_changes', 'UPDATE ON sync_receipts', 'UPDATE ON device_sync_cursors'] as $stage) {
+                $db->query("CREATE TRIGGER interrupt BEFORE $stage BEGIN SELECT RAISE(ABORT,'stage failure'); END");
+                try {
+                    $send($one);
+                    self::fail('Expected transaction failure');
+                } catch (\CodeIgniter\Database\Exceptions\DatabaseException|\SQLite3Exception $error) {
+                    self::assertStringContainsString('stage failure', $error->getMessage());
+                }
+                $db->resetTransStatus();
+                $db->query('DROP TRIGGER interrupt');
+                foreach (['sync_receipts','financial_movements','sync_changes'] as $table) {
+                    self::assertSame(0, $db->table($table)->countAllResults());
+                }
+                self::assertSame(0, $db->table('audit_events')->where('sync_operation_id', $one['operation_id'])->countAllResults());
+            }
+            $accepted = $send($one);
+            self::assertSame('ACCEPTED', $accepted['state']);
+            self::assertSame($accepted, $send(array_reverse($one, true)));
+            self::assertSame($accepted, $send($one, true));
+            self::assertSame('-12.50', $db->table('financial_movements')->get()->getRowArray()['amount_delta']);
+            self::assertSame($one['operation_id'], $db->table('sync_changes')->get()->getRowArray()['caused_by_operation_id']);
+            $db->query("UPDATE membership_permission_grants SET revoked_at='now' WHERE permission_code='financial.record'");
+            $this->rejects(fn () => $send($one, true), 403);
+            $db->query('UPDATE membership_permission_grants SET revoked_at=NULL');
+            $this->rejects(fn () => $send($make(1)), 409);
+            $changed = $one;
+            $changed['payload']['amount'] = '13.00';
+            $this->rejects(fn () => $send($changed), 409);
+            self::assertSame(2, $db->table('audit_events')->where('action_code', 'sync.identity_conflict')->countAllResults());
+            $bad = $make(2);
+            $bad['payload']['amount'] = '0.00';
+            self::assertSame('REJECTED', $send($bad)['state']);
+            self::assertSame('DEPENDENCY_FAILED', $send(['depends_on' => [$bad['operation_id']]] + $make(3))['code']);
+            $trust->issue($context, $proof, $grant['id']);
+            self::assertSame($accepted, $send($one));
+            $db->query("UPDATE subscriptions SET ends_at='2001-01-01'");
+            self::assertSame('TIMING_REVIEW', $send($make(4))['code']);
+            self::assertSame($accepted, $send($one));
+            self::assertSame(1, $db->table('financial_movements')->countAllResults());
+            self::assertSame(4, $db->table('sync_receipts')->countAllResults());
+            $db->query("UPDATE subscriptions SET ends_at='2099-01-01'");
+            $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN id INTEGER');
+            $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN finalized_at');
+            $cash = $make(5);
+            $cash['payload']['channel'] = 'CASH';
+            self::assertSame('OPENING_CASH_REQUIRED', $send($cash)['code']);
+            $db->query("INSERT INTO reconciliation_sessions (id,tenant_id,shop_id,scope,status,control_kind)
+                VALUES (1,1,2,'CASH','FINALIZED','OPENING'),(2,1,2,'FULL','COUNTING','STANDARD')");
+            $cash = $make(6);
+            $cash['payload']['channel'] = 'CASH';
+            self::assertSame('CASH_CONTROL_ACTIVE', $send($cash)['code']);
+            OfflineTrust::invalidate($db, 1, \App\Support\UtcTimestamp::now());
+            $trust->issue($context, $proof, $grant['id']);
+            $this->rejects(fn () => $send($one, true), 409);
+        } finally {
+            $config->key = $original;
+            \Config\Services::resetSingle('encrypter');
+        }
+    }
+
+    public function testScopedDownloadCatchUpAndAcknowledgement(): void
+    {
+        [$db, $context, $proof, $audit, $access, $trust] = $this->scopedDevice();
         $download = new \App\Modules\Sync\Application\ShopDownload($db, $access, $trust, new ChangeSequenceService($db, service('requestContext')));
         $config = config('Encryption');
         $original = $config->key;

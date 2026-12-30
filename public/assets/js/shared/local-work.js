@@ -169,7 +169,7 @@ export function localWork(session, current) {
     }
 
     async function applyDownload(request, page) {
-        return transaction([store.downloads, store.pages, store.base, store.outbox, store.overlay, store.counters],
+        return transaction([store.downloads, store.pages, store.deliveries, store.base, store.outbox, store.overlay, store.counters],
             true, async base => {
                 const previous = await progress(base);
                 requireFact(request.action === previous.action && request.token === previous.token);
@@ -219,12 +219,10 @@ export function localWork(session, current) {
                     ready(base);
                     requireFact(base.stock === page.stock && base.cash === page.cash);
                 }
-                // A current aggregate can include an unconfirmed local command. Until receipts
-                // can certify inclusion, never stack a pending projection on top of it.
-                if (await store.outbox.where('profile').equals(profile).count()) {
-                    throw Error('Check your unsent work online before replacing these records.');
-                }
-                await install({ ...page, full, groups, covered: [], rows: stagedRows(groups) }, base);
+                const effects = await correlations(page);
+                requireFact(typeof page.view === 'string' && page.view.length === 64);
+                await store.profiles.update(profile, { view: page.view, refreshRequired: false });
+                await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
     }
@@ -335,7 +333,7 @@ export function localWork(session, current) {
     }
 
     async function confirm({ id, revision }) {
-        return transaction([store.drafts, store.counters, store.outbox, store.overlay, store.grants], true, async base => {
+        const result = await transaction([store.drafts, store.counters, store.outbox, store.overlay, store.grants], true, async base => {
             ready(base);
             const draft = await store.drafts.get([profile, id]);
             requireFact(draft && draft.revision === revision);
@@ -395,6 +393,110 @@ export function localWork(session, current) {
             await store.drafts.update([profile, id], { slip });
             return slip;
         });
+        window.dispatchEvent(new Event('dt:operation-saved'));
+        return result;
+    }
+
+    // Leadership is short-lived. A lost tab leaves the next owner an outcome lookup, never a new ID.
+    const dispatchTables = [store.outbox, store.leaders, store.deliveries, store.grants];
+    async function claim(owner, manual) {
+        return transaction(dispatchTables, false, async base => {
+            const now = Date.now();
+            const lease = await store.leaders.get(device);
+            if (lease && lease.until > now && lease.until <= now + 30000) return { stop: 'busy' };
+            const rows = await store.outbox.where('[device+sequence]').between(
+                [device, Dexie.minKey], [device, Dexie.maxKey]).toArray();
+            rows.sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1);
+            for (const row of rows) {
+                const saved = await store.deliveries.get(row.id);
+                if (saved?.terminal) continue;
+                if (row.profile !== profile) return { stop: 'other' };
+                requireFact(base && !base.suspended);
+                const command = await unpack(row, 'command', row.id, row.sequence);
+                requireFact(command.operation_id === row.id && command.device_id === device &&
+                    command.generation === base.generation && command.provision_id === profile);
+                if (command.type !== 'money.expense' || command.version !== 1 || command.protocol !== 1) {
+                    return { stop: 'unsupported' };
+                }
+                if (saved?.next > now) return { stop: 'wait' };
+                if (saved?.paused && !manual) return { stop: 'paused' };
+                for (const id of command.depends_on) {
+                    const prior = await store.outbox.get(id);
+                    if (prior?.profile !== profile || prior.device !== device || BigInt(prior.sequence) >= BigInt(row.sequence)
+                        || !(await store.deliveries.get(id))?.terminal) return { stop: 'gap' };
+                }
+                const original = await store.grants.get([profile, command.provision_version]);
+                const identity = await store.profiles.get(profile);
+                const aad = [location.origin, profile, identity.scope, command.provision_version].join('/');
+                const proof = JSON.parse(decoder.decode(await Dexie.waitFor(open(key, original.proof, aad))));
+                requireFact(proof.id === profile && proof.version === command.provision_version && proof.evidence);
+                const lookup = Boolean(saved?.uncertain);
+                await store.leaders.put({ device, owner, id: row.id, until: now + 30000 });
+                await store.deliveries.put({ id: row.id, uncertain: true, attempts: saved?.attempts ?? 0 });
+                return { lookup, body: { command, grant_evidence: proof.evidence } };
+            }
+            return { stop: 'empty' };
+        });
+    }
+
+    async function finish(owner, command, result, failure) {
+        return transaction([...dispatchTables, store.overlay], false, async base => {
+            const id = command.operation_id;
+            const lease = await store.leaders.get(device);
+            requireFact(lease?.owner === owner && lease.id === id);
+            const saved = await store.deliveries.get(id);
+            if (failure) {
+                const attempts = saved.attempts + 1;
+                const delay = Math.min(300000, 2000 * (2 ** Math.min(9, attempts - 1)));
+                const jitter = Math.floor(delay * (0.5 + Math.random() / 2));
+                await store.deliveries.put({ id, attempts, uncertain: true, paused: failure.pause,
+                    next: Date.now() + Math.max(failure.after, failure.pause ? 0 : jitter) });
+            } else {
+                requireFact(result.operation_id === id && ['ACCEPTED', 'REJECTED', 'NEEDS_ATTENTION'].includes(result.state));
+                if (result.state === 'ACCEPTED') {
+                    requireFact(result.resource_id === command.resource_id && /^[1-9]\d*$/.test(result.change_sequence));
+                } else if (base && !base.suspended && base.marker === grant.marker) {
+                    base.excluded = [...new Set([...base.excluded, id])];
+                    await store.coverage.put({ profile, box: await pack(base, 'coverage') });
+                    await rebuildInside(base);
+                } else {
+                    await store.overlay.delete(id);
+                }
+                await store.deliveries.put({ id, terminal: true, box: await pack(result, 'receipt', id) });
+            }
+            await store.leaders.delete(device);
+        });
+    }
+
+    async function receipt(id) {
+        return transaction([store.outbox, store.deliveries], false, async base => {
+            allow('money', base);
+            requireFact((await store.outbox.get(id))?.profile === profile);
+            const row = await store.deliveries.get(id);
+            return row?.terminal ? unpack(row, 'receipt', id) : null;
+        });
+    }
+
+    async function correlations(page) {
+        const covered = [], excluded = [];
+        for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
+            const delivery = await store.deliveries.get(row.id);
+            if (!delivery?.terminal) throw Error('Check your unsent records before refreshing.');
+            const command = await unpack(row, 'command', row.id, row.sequence);
+            const result = await unpack(delivery, 'receipt', row.id);
+            requireFact(result.operation_id === row.id && command.generation === page.generation &&
+                command.type === 'money.expense');
+            if (result.state === 'ACCEPTED') {
+                requireFact(result.resource_id === command.resource_id);
+                if (BigInt(result.change_sequence) > BigInt(page.cursor)) {
+                    throw Error('A newer record was saved. Refresh your records again.');
+                }
+                covered.push(row.id);
+            } else {
+                excluded.push(row.id);
+            }
+        }
+        return { covered, excluded };
     }
 
     async function rebuildInside(base) {
@@ -447,7 +549,7 @@ export function localWork(session, current) {
     }
 
     return {
-        saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        claim, finish, receipt, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

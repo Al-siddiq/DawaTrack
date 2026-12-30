@@ -9,6 +9,8 @@ use App\Exceptions\ApiException;
 final class AuditAction
 {
     private const CODES = [
+        'sync.identity_conflict',
+        'sync.declined',
         'device.registered',
         'device.renamed',
         'device.revoked',

@@ -43,6 +43,9 @@ export async function apiRequest(path, options = {}) {
     if (mutating) mutationState(1);
     try {
         const response = await fetch(path, { ...options, credentials: 'same-origin', headers, signal: controller.signal });
+        const retry = response.headers.get('Retry-After');
+        const retryAfter = !retry ? 0 : /^\d+$/.test(retry) ? Number(retry) * 1000 :
+            Math.max(0, (Date.parse(retry) || 0) - Date.now());
         const refreshedCsrfToken = csrfHeader ? response.headers.get(csrfHeader) : null;
         const csrfMeta = document.querySelector('meta[name="csrf-token"]');
         if (refreshedCsrfToken && csrfMeta) csrfMeta.content = refreshedCsrfToken;
@@ -60,7 +63,9 @@ export async function apiRequest(path, options = {}) {
             throw new ApiError({ code: 'RESPONSE_UNCONFIRMED', message: 'The server reply could not be confirmed. Check saved status before trying again.', status: 0 });
         }
         if (!response.ok || !payload?.success) {
-            throw new ApiError({ code: payload?.error?.code ?? 'HTTP_ERROR', message: payload?.error?.message ?? 'The request could not be completed.', status: response.status, details: payload?.error?.details, requestId: payload?.meta?.request_id ?? response.headers.get('X-Request-ID') });
+            const error = new ApiError({ code: payload?.error?.code ?? 'HTTP_ERROR', message: payload?.error?.message ?? 'The request could not be completed.', status: response.status, details: payload?.error?.details, requestId: payload?.meta?.request_id ?? response.headers.get('X-Request-ID') });
+            error.retryAfter = retryAfter;
+            throw error;
         }
         if (mutating && sourceForm) window.dispatchEvent(new CustomEvent('dt:form-saved', { detail: { form: sourceForm } }));
         return payload;
