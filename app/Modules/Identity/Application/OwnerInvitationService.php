@@ -114,6 +114,7 @@ SQL, [$membershipPublicId])->getRowArray();
                 }
 
                 if ($recovery) {
+                    \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->db, 'user_id', (int) $membership['user_id']);
                     $user->forcePasswordReset();
                     if (! $user->requiresPasswordReset()) {
                         throw new ApiException('OWNER_RESET_FAILED', 'Password reset could not be required.', 500);

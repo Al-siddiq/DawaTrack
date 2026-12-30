@@ -142,6 +142,7 @@ final class StaffService
             ]);
             $this->database->table('users')->where('id', $membership['user_id'])->update(['active' => $active ? 1 : 0]);
             if (! $active) {
+                \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->database, 'membership_id', $membershipId);
                 $this->invalidateIdentityAccess((int) $membership['user_id']);
             }
             $this->audit->append(new AuditAppendCommand(
@@ -188,6 +189,7 @@ final class StaffService
                 if (! $provider->save($user)) {
                     throw new ApiException('CREDENTIAL_RESET_FAILED', 'Staff credentials could not be reset.', 500);
                 }
+                \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->database, 'membership_id', $membershipId);
                 $this->invalidateIdentityAccess((int) $membership['user_id']);
                 $this->audit->append(new AuditAppendCommand(
                     actor: AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId),

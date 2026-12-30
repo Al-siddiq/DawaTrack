@@ -60,6 +60,9 @@ final class SensitiveRateLimitFilter implements FilterInterface
     /** @return array{int, int} */
     private function limitFor(string $path): array
     {
+        if (in_array($path, ['/api/v1/shop/sync/provision', '/api/v1/shop/sync/renew'], true)) {
+            return [5, 300];
+        }
         if (str_contains($path, 'magic-link')) {
             return [3, 900];
         }
@@ -105,6 +108,9 @@ final class SensitiveRateLimitFilter implements FilterInterface
 
     private function bucketFor(string $path): string
     {
+        if (in_array($path, ['/api/v1/shop/sync/provision', '/api/v1/shop/sync/renew'], true)) {
+            return '/api/v1/shop/sync/provision';
+        }
         // Exhausting the read budget must not prevent leaving a support review.
         if ($path === '/api/v1/platform/audit-events/support/exit') {
             return $path;

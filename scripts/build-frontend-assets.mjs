@@ -50,13 +50,16 @@ console.log('Frontend assets built.');
 const { createHash } = await import('node:crypto');
 const digest = bytes => createHash('sha256').update(bytes).digest('base64');
 const shell = {};
-for (const name of ['locked.html', 'locked.css', 'pwa-192.png', 'pwa-512.png']) {
+for (const name of ['locked.html', 'locked.css', 'unlock.js', 'pwa-192.png', 'pwa-512.png']) {
     const url = '/assets/' + (name.endsWith('.png') ? 'icons/' : 'pwa/') + name;
     const target = at('public', url);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const bytes = fs.readFileSync(at('resources/pwa', name));
     fs.writeFileSync(target, bytes);
     shell[url] = 'sha256-' + digest(bytes);
+}
+for (const url of ['/assets/vendor/dexie/dexie.min.js', '/assets/js/shared/offline-trust.js']) {
+    shell[url] = 'sha256-' + digest(fs.readFileSync(at('public', url)));
 }
 const worker = fs.readFileSync(at('resources/pwa/service-worker.js'), 'utf8');
 const assets = JSON.stringify(shell, null, 4);

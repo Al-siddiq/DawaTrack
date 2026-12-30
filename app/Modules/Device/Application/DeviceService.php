@@ -96,6 +96,7 @@ final class DeviceService
                 return ['device' => DeviceQuery::safe($row), 'changed' => false];
             }
             $now = UtcTimestamp::now();
+            OfflineTrust::invalidate($this->database, (int) $row['id'], $now);
             // Audit the administrative decision without claiming a revoked Device as the acting installation.
             $this->record($context, $row, 'device.revoked', $reason);
             $this->database->table('registered_devices')->where('id', $row['id'])->update([
@@ -121,7 +122,7 @@ final class DeviceService
             $tid = (int) $review->tenant['id'];
             $sid = (int) $review->shop['id'];
             $row = $this->database->query(
-                'SELECT status, updated_at FROM registered_devices WHERE tenant_id=? AND shop_id=? AND public_id=? FOR UPDATE',
+                'SELECT id, status, updated_at FROM registered_devices WHERE tenant_id=? AND shop_id=? AND public_id=? FOR UPDATE',
                 [$tid, $sid, $id],
             )->getRowArray();
             if (!$row) {
@@ -141,6 +142,7 @@ final class DeviceService
             if ($this->database->affectedRows() !== 1) {
                 throw new ApiException('REVIEW_STALE', 'Reload the device list and check again.', 409);
             }
+            OfflineTrust::invalidate($this->database, (int) $row['id'], $now);
             $this->audit->append(new AuditAppendCommand(
                 AuditActor::platformUser($actor, $tid, $sid), 'device.revoked', AuditCategory::SYNC,
                 'registered_device', $id, $reason, ['device_public_id' => $id],
@@ -174,6 +176,7 @@ final class DeviceService
                 'credential_hash' => hash('sha256', $secret), 'last_validated_at' => null, 'last_seen_at' => $now, 'updated_at' => $now,
             ]);
             $row = $this->locked($context, $id);
+            OfflineTrust::invalidate($this->database, (int) $row['id'], $now);
             $this->record($context, $row, 'device.credential_recovered', $reason);
             return ['device' => DeviceQuery::safe($row), 'cookie_value' => $id . '.' . $secret];
         });

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
+use App\Modules\Device\Application\DeviceInput;
+use App\Modules\Device\Application\OfflineTrust;
 use App\Modules\Device\Application\DeviceService;
 use App\Modules\Device\Infrastructure\DeviceQuery;
 use Config\Services;
@@ -66,6 +68,42 @@ final class DeviceController extends CommercialController
             $query->requireRead($context);
             $row = $query->authenticated($context, $this->proof());
             return $this->ok(['device' => $row ? DeviceQuery::safe($row) : null]);
+        });
+    }
+
+    private function trust(): OfflineTrust
+    {
+        return new OfflineTrust(db_connect(), $this->access(), Services::auditService());
+    }
+
+    public function trustStatus()
+    {
+        return $this->execute(fn($context) => $this->ok($this->trust()->status($context, $this->proof())));
+    }
+
+    public function provision()
+    {
+        return $this->confirmOffline(false);
+    }
+
+    public function renew()
+    {
+        return $this->confirmOffline(true);
+    }
+
+    private function confirmOffline(bool $renew)
+    {
+        return $this->execute(function ($context) use ($renew) {
+            $input = $this->input();
+            DeviceInput::only($input, $renew ? ['password', 'provision_id'] : ['password']);
+            $id = $renew ? DeviceInput::uuid($input['provision_id'] ?? null) : null;
+            $password = $input['password'] ?? null;
+            $user = auth()->user();
+            if (!$user || !$user->active || !is_string($password) || $password === ''
+                || !auth()->check(['email' => $user->email, 'password' => $password])->isOK()) {
+                throw new ApiException('REAUTH_REQUIRED', 'Confirm your current account password.', 403);
+            }
+            return $this->ok($this->trust()->issue($context, $this->proof(), $id));
         });
     }
 

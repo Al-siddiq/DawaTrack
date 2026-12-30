@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Modules\Access\Application\AccessGate;
 use App\Modules\Audit\Application\AuditService;
 use App\Modules\Device\Application\DeviceService;
+use App\Modules\Device\Application\OfflineTrust;
 use App\Modules\Platform\Application\PlatformAccessQuery;
 use App\Modules\Sales\Application\CommercialAccess;
 use App\Modules\Sync\Application\ChangeSequenceService;
@@ -138,6 +139,61 @@ final class PlatformAccessTest extends CIUnitTestCase
         }
         self::assertSame(1, $this->connection->table('audit_events')->countAll());
         self::assertSame(1, $this->connection->table('sync_changes')->countAll());
+    }
+
+    public function testOfflineCutoff(): void
+    {
+        $now = '2026-12-30 10:00:00.000000';
+        $early = '2026-12-31 00:00:00.000000';
+        self::assertSame($early, OfflineTrust::deadline($now, $early));
+        self::assertSame('2027-01-02 10:00:00.000000', OfflineTrust::deadline($now, '2028-01-01'));
+        $this->rejects(fn () => OfflineTrust::deadline($now, $now), 403);
+    }
+
+    public function testOfflineTrustAndRevocation(): void
+    {
+        $db = $this->connection;
+        $db->query('CREATE TABLE tenant_memberships (id, tenant_id, user_id, role, status)');
+        $db->query("INSERT INTO tenant_memberships VALUES (3,1,4,'STAFF','ACTIVE')");
+        $db->query('CREATE TABLE users (id,active,deleted_at)');
+        $db->query('INSERT INTO users VALUES (4,1,NULL)');
+        $db->query('CREATE TABLE membership_permission_grants (membership_id,tenant_id,permission_code,revoked_at)');
+        $db->query("INSERT INTO membership_permission_grants VALUES (3,1,'sale.view',NULL)");
+        $db->query('CREATE TABLE offline_user_provisions (id INTEGER PRIMARY KEY, public_id,tenant_id,shop_id,
+            registered_device_id,membership_id,user_id,status,provision_version,validated_at,offline_authorized_until,
+            permissions_snapshot_hash,revoked_at,created_at,updated_at)');
+        $db->query("INSERT INTO subscription_plans VALUES (5,'Starter')");
+        $db->query("INSERT INTO subscriptions (id,tenant_id,subscription_plan_id,starts_at,ends_at,plan_code_snapshot)
+            VALUES (1,1,5,'2000-01-01','2099-01-01','STARTER')");
+        $secret = str_repeat('x', 43);
+        $db->query('UPDATE registered_devices SET credential_hash=?', [hash('sha256', $secret)]);
+        $proof = $this->device . '.' . $secret;
+        $context = new ShopContext(1, 2, 3, 4, 'STAFF');
+        $audit = new AuditService($db, service('requestContext'));
+        $trust = new OfflineTrust($db, new CommercialAccess($db, $audit), $audit);
+        $this->rejects(fn () => $trust->issue($context, null, null), 409);
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $first = $trust->issue($context, $proof, null);
+            self::assertSame(['sale.view'], $first['rights']['permissions']);
+            self::assertSame([$first['marker']], $trust->status($context, $proof)['markers']);
+            $next = $trust->issue($context, $proof, $first['id']);
+            self::assertSame('2', $next['version']);
+            self::assertSame($first['profile_key'], $next['profile_key']);
+            self::assertNotSame($first['marker'], $next['marker']);
+            $claims = json_decode(service('encrypter')->decrypt(base64_decode($first['evidence'])), true);
+            self::assertSame(1, $claims['provision_version']);
+            $db->query("UPDATE membership_permission_grants SET revoked_at='now'");
+            self::assertSame([], $trust->status($context, $proof)['markers']);
+            $this->devices->platformRevoke($this->tenant, $this->device, 9, $this->input() + ['expected_updated_at' => 'first']);
+            self::assertSame('REVOKED', $db->table('offline_user_provisions')->get()->getRowArray()['status']);
+            $this->rejects(fn () => $trust->issue($context, $proof, null), 409);
+        } finally {
+            $config->key = $original;
+            \Config\Services::resetSingle('encrypter');
+        }
     }
 
     public function testProofStopsValidatingAcrossBothShopAddresses(): void

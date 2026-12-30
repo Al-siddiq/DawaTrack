@@ -29,3 +29,7 @@ Stock/Full now share Cash lifecycle/authority/readiness with server-bound scopes
 ## Phase 9 integration update — 28 December 2026
 
 The Owner verified the integration scenarios and accepted WP1–7. See the [Phase 9 closure record](../acceptance/2026-12-28-phase-09-owner-closure.md). See the [Admin operations and security handover](../Phase-9/WP7_Operations.md) and [verification register](../Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.
+
+## Offline profile security
+
+See [WP3 operational guide](../Phase-10/WP3_Verification.md). Protect the encryption key and backups. Exclude sync bodies, passwords, cookies, grants and derived keys from debug tooling, tracing and proxy logs. Production requires TLS. Device proof and fresh password confirmation protect grant issuance. Local unlock never signs in to Shield. Browser protection cannot defeat a compromised browser, script injection or deliberate storage manipulation.

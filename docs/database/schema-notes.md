@@ -50,3 +50,7 @@ Standard Cash uses existing session/financial-count definitions and actual-basel
 ## Phase 7 WP3
 
 Stock counts retain expected quantity/cost in approved rows; causal per-Product start Audit freezes name/unit/cost-state/version and membership digest. The deferred scoped Stock Movement variance FK is now activated with a MySQL8.4 candidate key. No adjustment-status table or mutable balance is introduced. See [integration contract](../Phase-7/Phase_7_WP3_Integration_Contracts.md).
+
+## Phase 10 WP3
+
+One offline_user_provisions row per registered Device and membership. Composite foreign keys bind the Device to Tenant/Shop and membership to Tenant/user through the new uq_offline_member_identity parent index. The mutable row carries latest validation and permissions hash. Older encrypted assertions remain local. Expiry is evaluated from the deadline independently of ACTIVE status. No PIN, password or profile key column. See [setup and rollback](../Phase-10/WP3_Verification.md).

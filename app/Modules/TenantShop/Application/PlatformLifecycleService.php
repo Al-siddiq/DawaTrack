@@ -81,6 +81,9 @@ final class PlatformLifecycleService
                 );
             }
 
+            if ($target !== 'ACTIVE') {
+                \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->db, 'tenant_id', (int) $tenant['id'], $now);
+            }
             $this->audit->append(new AuditAppendCommand(
                 actor: AuditActor::platformUser($actor, (int) $tenant['id']),
                 actionCode: 'tenant.' . $action,
@@ -162,6 +165,9 @@ final class PlatformLifecycleService
                 );
             }
 
+            if ($target !== 'ACTIVE') {
+                \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->db, 'shop_id', (int) $shop['id'], $now);
+            }
             $this->audit->append(new AuditAppendCommand(
                 actor: AuditActor::platformUser($actor, (int) $review->tenant['id'], (int) $shop['id']),
                 actionCode: 'shop.' . $action,

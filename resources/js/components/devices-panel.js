@@ -1,3 +1,5 @@
+import { OfflinePin } from './offline-pin.js';
+import { refreshTrust } from '../shared/offline-trust.js';
 import { apiRequest } from '../api/http-client.js';
 import { field, action, submit, feedback, message } from './commercial-ui.js';
 import { useTradingConfirm } from './management-ui.js';
@@ -49,6 +51,7 @@ export const DevicesPanel = {
                 rows.value = [];
                 const response = await apiRequest(`${root}/current`);
                 current.value = response.data.device;
+                refreshTrust().catch(() => {});
                 if (props.isOwner) {
                     const list = await apiRequest(`${root}?page=${page.value}&per_page=20`);
                     rows.value = list.data.devices;
@@ -129,6 +132,9 @@ export const DevicesPanel = {
                 h('summary', 'Add this shop to your home screen'),
                 h('p', 'Open your browser menu and choose “Install app” or “Add to Home Screen”. On iPhone, use Share in Safari. You still need internet to record sales.'),
             ]),
+            current.value?.status === 'ACTIVE' && h(OfflinePin, {
+                key: props.recoveryScope, scope: props.recoveryScope, disabled: blocked.value,
+            }),
             ...feedback(error.value, notice.value),
             !online.value && h(UiInformationPanel, { title: 'Connect to check devices', message: 'Device management needs the internet. Previously displayed status has been cleared.' }),
             unknown.value && h(UiInformationPanel, { title: 'Check saved status', message: 'The reply was not confirmed. Refresh before another action. If registration saved without its browser proof, the Owner can use explicit recovery with the same installation reference.' }),

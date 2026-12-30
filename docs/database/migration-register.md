@@ -144,3 +144,7 @@ Six paired forward migrations after WP1: 2026-11-15-100200 AddPhaseSevenEvidence
 ## Phase 7 WP3 — deferred Stock variance FK
 
 After all WP1/WP2 migrations: `2026-11-16-100000_AddPhaseSevenStockVarianceForeignKey`; SQL twin `phase-07/20261116100000_stock_variance_fk.sql`. Preflight refuses missing/wrong existing sources; redundant scoped variance UNIQUE candidate key then scoped RESTRICT Stock Movement FK. No new table/column. Down refuses any linked movements; preserve evidence with compatible code/assets rollback. DDL may partially commit; inspect before retry and never apply SQL plus migration on one DB. Native MySQL8.4 rehearsal remains open. See [WP3 native guide](../manual-verification-phase-07-wp3.md).
+
+## Phase 10 WP3
+
+2026-12-30-100000 CreateOfflineUserProvisions — [paired SQL](sql/phase-10/20261230_100000_offline_user_provisions.sql). Apply once after registered_devices and tenant_memberships, using either migrations or SQL. Inspect the parent index on interrupted DDL. Down refuses populated grants.

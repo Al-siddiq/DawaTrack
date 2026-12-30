@@ -157,6 +157,7 @@ class Filters extends BaseFilters
                 'api/v1/shop/full-controls/*',
                 'api/v1/shop/cash-controls',
                 'api/v1/shop/cash-controls/*',
+                'api/v1/shop/sync/*',
                 'api/v1/shop/devices',
                 'api/v1/shop/devices/*',
                 'api/v1/shop/staff',

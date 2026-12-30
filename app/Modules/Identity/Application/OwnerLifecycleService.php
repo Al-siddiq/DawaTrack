@@ -250,6 +250,7 @@ SQL, [$tenantPublicId])->getRowArray();
         if ($this->db->affectedRows() !== 1) {
             throw new ApiException('OWNER_STATE_CHANGED', 'This invitation is no longer pending.', 409);
         }
+        \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->db, 'membership_id', (int) $current['id'], $now);
         $formerOwnerUserId = (int) $current['user_id'];
 
         foreach ([$formerOwnerUserId, $targetUserId] as $affectedUserId) {
