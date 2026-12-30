@@ -77,6 +77,31 @@ final class DeviceController extends CommercialController
         return new OfflineTrust(db_connect(), $this->access(), Services::auditService());
     }
 
+    private function expensePilot(): bool
+    {
+        return in_array(ENVIRONMENT, ['development', 'testing'], true)
+            && filter_var(env('offline.expensePilot', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public function exchange(string $action)
+    {
+        return $this->execute(function ($context) use ($action) {
+            if (!$this->expensePilot()) {
+                throw new ApiException('UNSUPPORTED_COMMAND', 'This shop still needs internet for expense entry.', 409);
+            }
+            $message = \App\Modules\Sync\Domain\ExpenseEnvelope::read($this->request->getBody());
+            $db = db_connect();
+            (new \App\Modules\FinancialMovement\Infrastructure\FinancialMovementSchema($db))->requireReady();
+            $audit = Services::auditService();
+            $changes = Services::changeSequenceService();
+            $participant = new \App\Modules\FinancialMovement\Application\MovementRecordingService(
+                $db, $this->access(), $audit, $changes, Services::requestContext()
+            );
+            $exchange = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes, $participant);
+            return $this->ok($exchange->run($context, $this->proof(), $message, $action === 'outcome'));
+        });
+    }
+
     public function download(string $action)
     {
         return $this->execute(function ($context) use ($action) {
@@ -89,6 +114,7 @@ final class DeviceController extends CommercialController
     {
         return $this->execute(function ($context) {
             $status = $this->trust()->status($context, $this->proof());
+            $status['expense_pilot'] = $this->expensePilot();
             $status['view'] = Services::changeSequenceService()->viewStamp($context->tenantId, $context->shopId);
             return $this->ok($status);
         });

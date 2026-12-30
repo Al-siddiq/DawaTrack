@@ -633,6 +633,8 @@ Automated card billing, messaging credits, business-record editing, hidden imper
 
 [WP5 review and verification](Phase-10/WP5_Verification.md) covers first download, incremental refresh and acknowledgement. Offline entry remains disabled.
 
+[WP6 verification](Phase-10/WP6_Verification.md) covers the isolated expense exchange and terminal receipts. Production offline submission remains disabled.
+
 ### Objective
 Enable safe, visible multi-device offline operation for the approved essential workflows without compromising server business rules or reconciliation evidence.
 

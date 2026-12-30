@@ -60,6 +60,9 @@ final class SensitiveRateLimitFilter implements FilterInterface
     /** @return array{int, int} */
     private function limitFor(string $path): array
     {
+        if (in_array($path, ['/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
+            return [30, 60];
+        }
         if (in_array($path, ['/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
             return [60, 60];
         }
@@ -111,6 +114,9 @@ final class SensitiveRateLimitFilter implements FilterInterface
 
     private function bucketFor(string $path): string
     {
+        if (in_array($path, ['/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
+            return '/api/v1/shop/sync/exchange';
+        }
         if (in_array($path, ['/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
             return '/api/v1/shop/sync/download';
         }

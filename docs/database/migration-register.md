@@ -152,3 +152,7 @@ After all WP1/WP2 migrations: `2026-11-16-100000_AddPhaseSevenStockVarianceForei
 ## Phase 10 WP5
 
 2026-12-30-110000 CreateDeviceSyncCursors — [paired SQL](sql/phase-10/20261230_110000_device_sync_cursors.sql). Install once after WP3 and the Phase 7 scoped Device key. Requires sync_generations. Use either CI4 migration or SQL. Rollback refuses populated progress. [Verification and recovery](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6
+
+2026-12-30-120000 CreateSyncReceipts — [paired MySQL SQL](sql/phase-10/20261230_120000_sync_receipts.sql). Apply once after WP5. Pause provisioning during the upgrade. Adds and initializes the minimum valid version on existing provisions before creating sync_receipts. MySQL DDL can partially commit. Inspect each completed statement before recovery. Down refuses populated receipts. [Verification](../Phase-10/WP6_Verification.md).
