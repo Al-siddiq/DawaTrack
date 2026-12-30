@@ -13,6 +13,7 @@ $workspace = in_array($entryScript ?? '', ['assets/js/shop/app.js', 'assets/js/a
     <title><?= esc($brand['application_title'] ?? $pageTitle . ' · DawaTrack') ?></title>
     <?php if (! empty($brand['assets']['FAVICON'])): ?><link rel="icon" href="<?= esc($brand['assets']['FAVICON']) ?>"><?php endif ?>
     <?php if (($entryScript ?? '') === 'assets/js/shop/app.js'): ?>
+        <script defer src="/assets/vendor/dexie/dexie.min.js"></script>
         <?= view('shop/install_links', ['brand' => $brand ?? null]) ?>
     <?php endif ?>
     <link rel="stylesheet" href="/assets/css/app.css">

@@ -23,3 +23,16 @@ a { display: block; background: #155d46; color: white; text-decoration: none; te
     padding: .85rem; margin: 1.5rem 0; border-radius: .75rem; font-weight: 650; }
 a:focus-visible { outline: 3px solid #a65c00; outline-offset: 4px; }
 .hint { color: #435a51; font-size: .925rem; margin: 0; }
+input, select, button {
+    width: 100%;
+    box-sizing: border-box;
+    padding: .8rem;
+    border: 1px solid #768880;
+    border-radius: .6rem;
+    background: white;
+    color: #17231f;
+    font: inherit;
+    margin: .35rem 0 .85rem;
+}
+button { background: #155d46; color: white; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .65; }

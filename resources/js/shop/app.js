@@ -1,4 +1,5 @@
 import { CashControlsPanel } from '../components/cash-controls-panel.js';
+import { lockOthers, refreshTrust } from '../shared/offline-trust.js';
 import { DevicesPanel } from '../components/devices-panel.js';
 import { FinancialMovementsPanel } from '../components/financial-movements-panel.js';
 import { OwnerPanel } from '../components/owner-panel.js';
@@ -157,7 +158,12 @@ export const ShopApp = {
             Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key]);
         }
 
+        function checkTrust() {
+            lockOthers();
+            refreshTrust().catch(() => {});
+        }
         async function load() {
+            checkTrust();
             loading.value = true;
             contextReady.value = false;
             clearFeedback();
@@ -332,6 +338,7 @@ export const ShopApp = {
         async function refreshAccess() {
             if (!contextReady.value || refreshingAccess || document.hidden) return;
             refreshingAccess = true;
+            checkTrust();
             try {
                 const response = await phaseOneApi.context();
                 Object.assign(context, response.data);
@@ -340,8 +347,8 @@ export const ShopApp = {
             } catch (failure) { error.value = failure.message; }
             finally { refreshingAccess = false; }
         }
-        onMounted(() => { load(); window.addEventListener('focus', refreshAccess); window.addEventListener('visibilitychange', refreshAccess); });
-        onUnmounted(() => { window.removeEventListener('focus', refreshAccess); window.removeEventListener('visibilitychange', refreshAccess); });
+        onMounted(() => { window.addEventListener('online', checkTrust); load(); window.addEventListener('focus', refreshAccess); window.addEventListener('visibilitychange', refreshAccess); });
+        onUnmounted(() => { window.removeEventListener('online', checkTrust); window.removeEventListener('focus', refreshAccess); window.removeEventListener('visibilitychange', refreshAccess); });
         const ownerTools = reactive({ staff, settings, branding, assets, domains, subscription, hostname, dnsChallenge, assetType, assetTypes, staffForm, fieldErrors, permissionStates, permissionSearch, busy, ownerLoading, settingFields, brandFields, permissionGroups, createStaff, loadPermissions, openDialog, saveSettings, saveBranding, uploadAsset, requestDomain, rotateDomain, verifyDomain, reload: () => loadPage(page.value) });
         return {
             ownerTools, permissionLabel, presentation, contextReady, workspaceNavigation, currentNav, bottomNavigation, backHash, load,

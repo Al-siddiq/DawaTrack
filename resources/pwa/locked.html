@@ -4,16 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#155d46">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Shop locked · DawaTrack</title>
   <link rel="stylesheet" href="/assets/pwa/locked.css">
+  <script defer src="/assets/vendor/dexie/dexie.min.js"></script>
+  <script type="module" src="/assets/pwa/unlock.js"></script>
 </head>
 <body>
   <main>
     <header><img src="/assets/icons/pwa-192.png" alt="" width="44" height="44">DawaTrack</header>
     <h1>Your shop is locked</h1>
-    <p>We could not reach your shop. Check your internet connection and try again.</p>
-    <a href="/">Try again</a>
+    <p id="state" role="status">We could not reach your shop. Check your internet connection and try again.</p>
+    <form hidden>
+      <label>Who is using this phone?<select required></select></label>
+      <label>Your PIN<input type="password" inputmode="numeric" required pattern="[0-9]{6,12}" autocomplete="off"></label>
+      <button type="submit">Unlock my profile</button>
+    </form>
+    <button type="button" hidden>Lock or switch user</button>
+    <a href="/">Try again online</a>
     <p class="hint">You need internet to open your shop and record sales.</p>
   </main>
 </body>

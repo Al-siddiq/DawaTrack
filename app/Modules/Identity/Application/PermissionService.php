@@ -123,6 +123,7 @@ final class PermissionService
         $now = UtcTimestamp::now();
         $this->database->transException(true)->transBegin();
         try {
+            \App\Modules\Device\Application\OfflineTrust::invalidateScope($this->database, 'membership_id', $membershipId, $now);
             $this->database->table('membership_permission_grants')->where('id', $grant['id'])->update([
                 'revoked_by_user_id' => $context->userId,
                 'revoked_at' => $now,
