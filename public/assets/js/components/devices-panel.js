@@ -134,6 +134,7 @@ export const DevicesPanel = {
             ]),
             current.value?.status === 'ACTIVE' && h(OfflinePin, {
                 key: props.recoveryScope, scope: props.recoveryScope, disabled: blocked.value,
+                canCheck: !loading.value && !pending.value && online.value && !storageError.value,
             }),
             ...feedback(error.value, notice.value),
             !online.value && h(UiInformationPanel, { title: 'Connect to check devices', message: 'Device management needs the internet. Previously displayed status has been cleared.' }),

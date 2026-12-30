@@ -148,6 +148,9 @@ final class OfflineTrust
                 'provision_version' => (int) ($row['provision_version'] ?? 0) + 1,
                 'validated_at' => $now, 'offline_authorized_until' => $until, 'updated_at' => $now,
             ];
+            if ($row && $row['status'] === 'REVOKED' && isset($row['minimum_valid_version'])) {
+                $fields['minimum_valid_version'] = $fields['provision_version'];
+            }
             $claims = ['purpose' => 'offline-v1', 'device' => $device['public_id'], 'rights' => $rights] + $fields;
             $fields['permissions_snapshot_hash'] = hash('sha256', json_encode($rights, JSON_THROW_ON_ERROR), true);
             $table = $this->db->table('offline_user_provisions');

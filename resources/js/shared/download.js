@@ -1,5 +1,6 @@
 import { apiRequest } from '../api/http-client.js';
 import { db, unlock, refreshTrust } from './offline-trust.js';
+import { operationSender } from './operation-sender.js';
 import { localWork } from './local-work.js';
 
 async function logo(brand, signal) {
@@ -21,11 +22,32 @@ async function logo(brand, signal) {
     });
 }
 
-export async function download(scope, pin, signal, notice) {
+export async function download(scope, pin, signal, notice, sendOnly = false, test = false) {
     const row = await db().profiles.where('scope').equals(scope).first();
     if (!row) throw Error('Set your offline PIN first.');
     const session = await unlock(row.id, pin);
     const work = localWork(session, () => !signal.aborted && !document.hidden);
+    const send = operationSender(work, signal, notice);
+    const review = await send(true);
+    if (sendOnly || review) return review;
+    if (test) {
+        // Never infer a test installation from a URL or local setting.
+        const { data } = await apiRequest('/api/v1/shop/sync/status', { cache: 'no-store', signal });
+        const saved = await work.prepared();
+        if (!data.expense_pilot || !data.markers.includes(row.marker) || data.view !== row.view ||
+            !saved || saved.readOnly || saved.pendingAck) {
+            throw Error('Refresh your test shop records first.');
+        }
+        const draft = await work.saveDraft([{ type: 'money.expense', payload: {
+            channel: 'TRANSFER', amount: '1.00', description: 'WP6 isolated verification',
+        } }]);
+        const slip = await work.confirm(draft);
+        notice('Saved on this phone. Waiting to send.');
+        await send();
+        const result = await work.receipt(slip.reference);
+        if (!result) throw Error('Check the saved record before trying again.');
+        return result.state !== 'ACCEPTED';
+    }
     let restarted = false, applied = false;
     for (let step = 1; ; step++) {
         const request = await work.nextDownload();
@@ -60,7 +82,7 @@ export async function download(scope, pin, signal, notice) {
             }
         }
         await work.applyDownload(request, data);
-        if (ack && applied) return;
+        if (ack && applied) return review;
         if (data.complete) applied = true;
     }
 }

@@ -121,3 +121,7 @@ The Owner verified the integration scenarios and accepted WP1–7. See the [Phas
 ## Phase 10 WP5
 
 No new permission. Registered Device proof, active matching provision, current account, membership and full access are required for download and acknowledgement. inventory.view covers active products and Shop quantities. customer.view covers customer identities. customer.private adds phone and notes. customer.view plus debt.view covers outstanding bills. BlindReadPolicy restricts stock and cash sources including customer records. [WP5](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6
+
+No new role. C06 requires financial.view and financial.record in both original grant and current permissions. Only authenticated, scoped test installations can exchange expenses. No Admin submission, proxy attribution or bypass of a Cash control. [WP6](../Phase-10/WP6_Verification.md).

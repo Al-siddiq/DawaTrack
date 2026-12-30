@@ -1,0 +1,58 @@
+import { apiRequest } from '../api/http-client.js';
+
+const messages = {
+    other: 'An earlier record needs its original user. Lock this profile and let them sign in.',
+    busy: 'This phone is already sending records. Try again shortly.',
+    unsupported: 'Update the app before sending this record.',
+    wait: 'Please wait before trying again. Your record is saved on this phone.',
+    gap: 'An earlier record needs checking. Keep your saved records.',
+    paused: 'Sign in and check the original record before trying again.',
+};
+
+// Only an unlocked, authenticated workspace may send. No service worker submission.
+export function operationSender(work, signal, notice) {
+    const owner = crypto.randomUUID();
+    let running;
+    const post = async (path, body) => (await apiRequest('/api/v1/shop/sync/' + path, {
+        method: 'POST', body: JSON.stringify(body), signal, cache: 'no-store',
+    })).data;
+
+    async function drain(manual) {
+        let attention = false;
+        for (;;) {
+            if (signal.aborted || document.hidden || !navigator.onLine) throw Error('Connect to check your saved records.');
+            const job = await work.claim(owner, manual);
+            if (job.stop === 'empty') return attention;
+            if (job.stop) throw Error(messages[job.stop]);
+            const command = job.body.command;
+            try {
+                let result;
+                if (job.lookup) {
+                    result = await post('outcome', job.body);
+                    if (result?.operation_id !== command.operation_id) throw Error('Check your saved record.');
+                }
+                if (!job.lookup || result.state === 'UNKNOWN') result = await post('push', job.body);
+                await work.finish(owner, command, result);
+                attention ||= result.state !== 'ACCEPTED';
+            } catch (error) {
+                const pause = Boolean(error.status && error.status < 500 && ![408, 429].includes(error.status));
+                await work.finish(owner, command, null, { pause, after: error.retryAfter ?? 0 });
+                throw Error(pause ? messages.paused : 'We could not confirm the record. Keep it on this phone. We will check again.');
+            }
+        }
+    }
+
+    function send(manual = false) {
+        running ??= drain(manual).finally(() => { running = null; });
+        return running;
+    }
+    function wake() {
+        if (signal.aborted || !navigator.onLine || document.hidden || running) return;
+        send().then(review => { if (review) notice('A saved record needs checking.'); })
+            .catch(error => { if (!signal.aborted) notice(error.message); });
+    }
+    for (const event of ['online', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
+    const timer = setInterval(wake, 15000);
+    signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+    return send;
+}

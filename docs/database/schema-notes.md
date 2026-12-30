@@ -62,3 +62,7 @@ Browser only. Dexie DawaTrackTrust v2 adds six stores to the WP3 profile and gra
 ## Phase 10 WP5
 
 device_sync_cursors has one row per registered Device and generation, with a scoped Device FK and a check that acknowledgement never exceeds delivery. WP5 leaves last_pushed_client_sequence alone. A Device row cannot establish a membership's local coverage. Dexie v3 adds downloads and pages, retaining v1 and v2 stores. See [WP5](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6
+
+sync_receipts binds the Device and membership through the scoped provision FK and verifies the actor with the membership identity FK. The Device sequence is unique across generations. Only ACCEPTED, REJECTED and NEEDS_ATTENTION can commit. The optional idempotency key stays null for C06. The protected grant remains in the browser. minimum_valid_version starts at the current version during upgrade and advances on re-enrolment after revocation. Ordinary renewal preserves it. Never reset cursor progress or repopulate missing receipts by guessing. Dexie v4 adds leaders keyed by Device and deliveries by operation. [WP6](../Phase-10/WP6_Verification.md).
