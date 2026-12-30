@@ -91,3 +91,9 @@ Under /api/v1/shop/sync, POST provision accepts password, POST renew accepts pas
 Authenticated CSRF-protected POST endpoints under /api/v1/shop/sync share a separate 60-request per minute download budget. Use the standard private JSON envelope. Send provision_id, marker and token. Use null token for bootstrap. Send the returned opaque token unchanged to pull until complete. Apply the final result atomically before acknowledge. A later incremental pull starts from the stored delivery token. Never construct positions on the client.
 
 The response identifies the provision, marker, Device, generation and blind restrictions. Each intermediate page has group, reset, rows and token. An empty page may still require another pull. Only complete=true includes the certified cursor, lastSequence, branding and asOf. Acknowledge returns acknowledged as a decimal string. A lost response permits repeating the same delivery token. GET status adds view, an opaque invalidation marker. See [WP5 recovery](../Phase-10/WP5_Verification.md).
+
+## Phase 10 WP6 — isolated C06 exchange
+
+Authenticated POST /api/v1/shop/sync/push and /api/v1/shop/sync/outcome use the same [v1 envelope](../Phase-10/WP1_Protocol.md). Require CSRF, matching Device cookie and current original actor. A full envelope on lookup allows an exact hash comparison before disclosing results. Up to 32 KiB per request and 200 earlier dependencies. The endpoints share 30 requests per minute per identity. An unavailable pilot returns UNSUPPORTED_COMMAND. GET status includes expense_pilot.
+
+Outcome returns UNKNOWN when the authorised identity has no receipt. This permits resending the same command. Only ACCEPTED proves a posting. Compare operation_id and resource_id, then use the change_sequence string for coverage in the same generation. A terminal refusal consumes the sequence. Identity collisions, missing authority, version errors and gaps do not. See [verification](../Phase-10/WP6_Verification.md).

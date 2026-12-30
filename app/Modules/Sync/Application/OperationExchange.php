@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Sync\Application;
+
+use App\Exceptions\ApiException;
+use App\Modules\Audit\Application\AuditService;
+use App\Modules\Audit\Domain\{AuditActor, AuditAppendCommand, AuditCategory, AuditOccurrence};
+use App\Modules\Device\Infrastructure\DeviceQuery;
+use App\Modules\FinancialMovement\Application\MovementRecordingService;
+use App\Modules\Reconciliation\Application\ControlScopeGuard;
+use App\Modules\Sync\Domain\ExpenseEnvelope;
+use App\Modules\TenantShop\Infrastructure\ShopContext;
+use App\Support\UtcTimestamp;
+use CodeIgniter\Database\{BaseConnection, RawSql};
+
+final class OperationExchange
+{
+    private const RIGHTS = ['financial.view', 'financial.record'];
+
+    public function __construct(
+        private BaseConnection $db,
+        private AuditService $audit,
+        private ChangeSequenceService $changes,
+        private MovementRecordingService $movements,
+    ) {}
+
+    public function run(ShopContext $context, ?string $cookie, ExpenseEnvelope $message, bool $lookup): array
+    {
+        if ($this->db->transDepth !== 0) {
+            throw new \LogicException('The exchange must own its transaction.');
+        }
+        $this->db->transException(true);
+        for ($attempt = 0; ; $attempt++) {
+            if (!$this->db->transBegin()) {
+                throw new \RuntimeException('Could not start exchange.');
+            }
+            try {
+                $result = $this->locked($context, $cookie, $message, $lookup);
+                if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                    throw new \RuntimeException('Unknown exchange result.');
+                }
+            } catch (\Throwable $e) {
+                if ($this->db->transDepth && !$this->db->transRollback()) {
+                    throw new \RuntimeException('Could not confirm rollback.', 0, $e);
+                }
+                // A concurrent unique winner is visible only in a fresh transaction.
+                if (!$attempt && (int) $e->getCode() === 1062) {
+                    $this->db->resetTransStatus();
+                    continue;
+                }
+                throw $e;
+            }
+            // Commit collision evidence even though the HTTP response denies the request.
+            if ($result instanceof ApiException) {
+                throw $result;
+            }
+            return $result;
+        }
+    }
+
+    private function locked(ShopContext $c, ?string $cookie, ExpenseEnvelope $msg, bool $lookup): array|ApiException
+    {
+        $cmd = $msg->command;
+        [, $plan] = (new ControlScopeGuard($this->db))->lockForExchange($c, self::RIGHTS);
+        $device = (new DeviceQuery($this->db))->authenticated($c, $cookie, true);
+        if (!$device || $device['status'] !== 'ACTIVE' || $device['public_id'] !== $cmd['device_id']) {
+            throw new ApiException('DEVICE_PROOF_REQUIRED', 'Check this device online.', 409);
+        }
+        $id = (int) $device['id'];
+        [$provision, $claims] = $this->grant($c, $id, $msg);
+        $epoch = $this->changes->downloadBoundary();
+        $this->generation($cmd, $epoch['generation_uuid']);
+        $progress = $this->db->query('SELECT * FROM device_sync_cursors WHERE registered_device_id=? AND sync_generation_id=? FOR UPDATE',
+            [$id, $epoch['id']])->getRowArray();
+        if (!$progress) {
+            throw new ApiException('DOWNLOAD_REQUIRED', 'Download your shop records first.', 409);
+        }
+        $actor = AuditActor::tenantDevice($c->userId, $c->membershipId, $c->tenantId, $c->shopId, $id);
+        $scope = ['tenant_id' => $c->tenantId, 'shop_id' => $c->shopId, 'actor_user_id' => $c->userId,
+            'actor_membership_id' => $c->membershipId, 'registered_device_id' => $id,
+            'offline_user_provision_id' => $provision['id'], 'sync_generation_id' => $epoch['id']];
+        $op = $cmd['operation_id'];
+        $seq = $cmd['client_sequence'];
+        $prior = $this->db->query('SELECT * FROM sync_receipts WHERE operation_id=? OR (registered_device_id=? AND client_sequence=?)',
+            [$op, $id, $seq])->getResultArray();
+        if ($prior) {
+            $row = $prior[0];
+            if (count($prior) === 1 && !array_diff_assoc($scope, $row) && $row['operation_id'] === $op
+                && (string) $row['client_sequence'] === $seq && hash_equals($row['payload_hash'], $msg->hash)) {
+                return $this->result($row);
+            }
+            $this->event($actor, $cmd, 'sync.identity_conflict', 'Saved operation identity did not match.');
+            return new ApiException('IDENTITY_CONFLICT', 'Check the original saved record.', 409);
+        }
+        if ($lookup) {
+            return ['operation_id' => $op, 'state' => 'UNKNOWN'];
+        }
+
+        // Check the complete prefix. Never repair a missing receipt from a cursor alone.
+        $prefix = $this->db->query('SELECT COUNT(*) AS total,COALESCE(MAX(client_sequence),0) AS last_seq
+            FROM sync_receipts WHERE registered_device_id=?', [$id])->getRowArray();
+        if ((string) $prefix['total'] !== (string) $prefix['last_seq']
+            || (string) $prefix['last_seq'] !== (string) $progress['last_pushed_client_sequence']
+            || (string) ((int) $prefix['total'] + 1) !== $seq) {
+            throw new ApiException('SEQUENCE_GAP', 'An earlier record needs to be checked on this device.', 409);
+        }
+        $reason = null;
+        foreach ($cmd['depends_on'] as $dep) {
+            $parent = $this->db->table('sync_receipts')->where($scope + ['operation_id' => $dep])->get()->getRowArray();
+            if (!$parent || (int) $parent['client_sequence'] >= (int) $seq) {
+                throw new ApiException('DEPENDENCY_MISSING', 'Check the earlier record first.', 409);
+            }
+            if ($parent['state'] !== 'ACCEPTED') {
+                $reason = 'DEPENDENCY_FAILED';
+            }
+        }
+        $now = UtcTimestamp::now();
+        $occurred = $cmd['client_occurred_at'];
+        // A client timestamp cannot establish that an unobserved command preceded expiry.
+        if (!$plan->permitsMutation() || $now >= $claims['offline_authorized_until']
+            || $occurred < $claims['validated_at'] || $occurred > $now) {
+            $reason ??= 'TIMING_REVIEW';
+        }
+        $candidate = $scope + ['operation_id' => $op, 'operation_type' => $cmd['type'],
+            'client_sequence' => $seq, 'client_occurred_at' => $occurred,
+            'device_local_offset_minutes' => $cmd['device_local_offset_minutes'],
+            'payload_hash' => new RawSql("X'" . bin2hex($msg->hash) . "'"),
+            'provision_version' => $cmd['provision_version'], 'offline_authorized_until' => $claims['offline_authorized_until'],
+            'state' => 'NEEDS_ATTENTION', 'outcome_code' => 'TIMING_REVIEW',
+            'completed_at' => $now, 'created_at' => $now, 'updated_at' => $now];
+        $this->db->table('sync_receipts')->insert($candidate);
+        $this->db->query('SAVEPOINT expense_effect');
+        $state = 'NEEDS_ATTENTION';
+        if (!$reason) {
+            $change = $this->movements->submitExpense($c, $cmd, $id);
+            if (is_string($change)) {
+                $reason = $change;
+                $state = $reason === 'VALIDATION_FAILED' ? 'REJECTED' : 'NEEDS_ATTENTION';
+            } else {
+                $this->generation($cmd, $change->generationUuid);
+                $state = 'ACCEPTED';
+            }
+        }
+        if ($reason) {
+            $this->db->query('ROLLBACK TO SAVEPOINT expense_effect');
+            $this->event($actor, $cmd, 'sync.declined', $reason);
+            $this->generation($cmd, $this->changes->acquireWatermark()->generationUuid);
+        }
+        $end = UtcTimestamp::now();
+        $fields = ['state' => $state, 'outcome_code' => $reason ?? 'POSTED', 'completed_at' => $end, 'updated_at' => $end,
+            'outcome_detail' => json_encode($reason ? [] : ['change_sequence' => (string) $change->sequence], JSON_THROW_ON_ERROR),
+            'resource_public_id' => $reason ? null : $cmd['resource_id'], 'resource_type' => $reason ? null : 'financial_movement',
+            'server_accepted_at' => $reason ? null : $end];
+        $this->db->table('sync_receipts')->where('operation_id', $op)->update($fields);
+        $this->db->table('device_sync_cursors')->where('id', $progress['id'])->update([
+            'last_pushed_client_sequence' => $seq, 'updated_at' => $end,
+        ]);
+        return $this->result($fields + $candidate);
+    }
+
+    private function grant(ShopContext $c, int $id, ExpenseEnvelope $msg): array
+    {
+        $cmd = $msg->command;
+        $row = $this->db->query("SELECT * FROM offline_user_provisions WHERE registered_device_id=? AND membership_id=?
+            AND tenant_id=? AND shop_id=? AND user_id=? AND status='ACTIVE' FOR UPDATE",
+            [$id, $c->membershipId, $c->tenantId, $c->shopId, $c->userId])->getRowArray();
+        try {
+            $claims = json_decode(service('encrypter')->decrypt(base64_decode($msg->evidence, true)), true, 12, JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            $claims = null;
+        }
+        $expected = ['purpose' => 'offline-v1', 'public_id' => $cmd['provision_id'], 'device' => $cmd['device_id'],
+            'tenant_id' => $c->tenantId, 'shop_id' => $c->shopId, 'membership_id' => $c->membershipId, 'user_id' => $c->userId,
+            'registered_device_id' => $id, 'provision_version' => $cmd['provision_version'], 'status' => 'ACTIVE'];
+        if (!$row || !isset($row['minimum_valid_version']) || $row['public_id'] !== $cmd['provision_id']
+            || ($claims['purpose'] ?? null) !== 'offline-v1' || array_diff_assoc($expected, $claims)
+            || array_diff(self::RIGHTS, $claims['rights']['permissions'])
+            || $claims['provision_version'] < $row['minimum_valid_version'] || $claims['provision_version'] > $row['provision_version']
+            || !$this->db->table('users')->where(['id' => $c->userId, 'active' => 1, 'deleted_at' => null])->countAllResults()) {
+            throw new ApiException('PROVISION_CHANGED', 'Sign in with the original account to check this record.', 409);
+        }
+        return [$row, $claims];
+    }
+
+    private function generation(array $cmd, string $generation): void
+    {
+        if ($generation !== $cmd['generation']) {
+            throw new ApiException('GENERATION_CHANGED', 'Check your saved work online.', 409);
+        }
+    }
+
+    private function event(AuditActor $actor, array $cmd, string $action, string $reason): void
+    {
+        $this->audit->append(new AuditAppendCommand($actor, $action, AuditCategory::SYNC, 'registered_device',
+            $cmd['device_id'], $reason, occurrence: AuditOccurrence::supplied(UtcTimestamp::now(), $cmd['operation_id'])));
+    }
+
+    private function result(array $row): array
+    {
+        return ['operation_id' => $row['operation_id'], 'state' => $row['state'], 'code' => $row['outcome_code'],
+            'resource_id' => $row['resource_public_id']] + json_decode($row['outcome_detail'], true, 8, JSON_THROW_ON_ERROR);
+    }
+}

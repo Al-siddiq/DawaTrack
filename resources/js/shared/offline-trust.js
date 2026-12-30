@@ -19,6 +19,7 @@ export function db() {
             downloads: 'profile',
             pages: '[profile+group+index],[profile+group],profile',
         });
+        database.version(4).stores({ leaders: 'device', deliveries: 'id' });
     }
     return database;
 }
@@ -164,6 +165,7 @@ export async function refreshTrust() {
                 const stale = row.view && data.view && row.view !== data.view;
                 if (stale) changed = true;
                 await store.profiles.update(row.id, {
+                    expensePilot: data.expense_pilot === true,
                     refreshRequired: Boolean(row.refreshRequired || stale),
                     server: clock(data.server_time), anchor: start, last: Date.now(),
                     limit: Math.min(row.limit ?? Infinity, data.ends_at ? clock(data.ends_at) : 0),
