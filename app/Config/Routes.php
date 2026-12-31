@@ -102,6 +102,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->post('shop/cash-controls/(:segment)/acknowledge', 'Api\CashControlController::acknowledge/$1', ['filter' => 'authenticated']);
     $routes->post('shop/cash-controls/(:segment)/exclude', 'Api\CashControlController::exclude/$1', ['filter' => 'authenticated']);
     $routes->post('shop/cash-controls/(:segment)/note', 'Api\CashControlController::note/$1', ['filter' => 'authenticated']);
+    $routes->post('shop/sync/(count-plan|count-hold|count-sheet|count-upload)', 'Api\DeviceController::counting/$1', ['filter' => 'authenticated']);
     $routes->get('shop/sync/exceptions', 'Api\DeviceController::exceptions', ['filter' => 'authenticated']);
     $routes->post('shop/sync/resolve', 'Api\DeviceController::resolve', ['filter' => 'authenticated']);
     $routes->post('shop/sync/progress', 'Api\DeviceController::progress', ['filter' => 'authenticated']);

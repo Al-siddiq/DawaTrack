@@ -68,6 +68,7 @@ final class AuditAction
         'reconciliation.control_finalized',
         'reconciliation.control_aborted',
         'reconciliation.stock_expected',
+        'reconciliation.count_uploaded',
         'reconciliation.stock_counted',
         'reconciliation.stock_explained',
         'reconciliation.stock_variance_finalized',

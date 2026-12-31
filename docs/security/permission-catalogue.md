@@ -137,3 +137,7 @@ No new permissions. The [movement pilot](../Phase-10/WP8_Contract.md) requires i
 ## Phase 10 WP9
 
 ExceptionReview requires an active Primary Owner for the Shop queue and decisions. Queue reads check sale.view and blind-count restrictions. All decisions use CommercialAccess mutation checks and the same blind-count boundary. Only CORRECT creates a sale and requires sale.view, sale.record and sale.price_override within the trading pilot. MATCH verifies the existing unreversed Shop payment, customer, channel, amount, supplied external reference and bill allocations. Staff can check their own outcomes. Platform device diagnostics omit review cards, decisions and open-case counts. No new assignable permissions.
+
+## Phase 10 WP10
+
+The start plan uses reconciliation.view and reconciliation.start. Skipping requires current Primary Owner authority and reconciliation.exclude_device. Physical sheets require reconciliation.view, reconciliation.count, current Device proof, matching provision and acknowledged participation. No new role or permission. Confirmation, review, cancellation and finalization retain their existing permissions.

@@ -39,6 +39,7 @@ export function operationSender(work, signal, notice) {
             } catch (error) {
                 const pause = Boolean(error.status && error.status < 500 && ![408, 429].includes(error.status));
                 await work.finish(owner, command, null, { pause, after: error.retryAfter ?? 0 });
+                if (error.code === 'COUNT_IN_PROGRESS') throw Error(error.message);
                 throw Error(pause ? messages.paused : 'We could not confirm the record. Keep it on this phone. We will check again.');
             }
         }

@@ -1,3 +1,4 @@
+import { PhysicalCounts } from './physical-counts.js';
 import { apiRequest } from '../api/http-client.js';
 import { field, action, submit, feedback, message } from './commercial-ui.js';
 import { selectField, useTradingConfirm } from './trading-ui.js';
@@ -241,14 +242,38 @@ export const CashControlsPanel = {
                 } else { clearMarker(); }
             } finally { pending.value = false; }
         }
+        const plan = ref(null), exclusions = ref({});
+        async function checkPhones() {
+            if (blocked.value) return;
+            pending.value = true;
+            plan.value = null;
+            exclusions.value = {};
+            error.value = '';
+            try {
+                const response = await apiRequest('/api/v1/shop/sync/count-plan', { method: 'POST',
+                    body: JSON.stringify({ scope, id:startId.value }), cache:'no-store' });
+                if (alive) plan.value = response.data;
+            } catch (e) { error.value = e.message; }
+            finally { pending.value = false; }
+        }
         async function start(event) {
             event.preventDefault();
             if (blocked.value) return;
             try {
+                if (!plan.value) return checkPhones();
+                const missing = plan.value.devices.filter(item => item.problem);
+                if (missing.some(item => !exclusions.value[item.id]?.trim())) {
+                    error.value = 'Check the phones again or ask the owner to give a reason for each phone to skip.';
+                    return;
+                }
                 const onDuty = Object.values(duty.value).map(v => ({ membership_public_id: v.public_id,
                     starts_at: utc(v.starts_at), ends_at: utc(v.ends_at), notes: v.notes || null }));
                 if (!await confirmation.ask({ title: `Start this ${title.toLowerCase()} check?`, message: `${scope === 'CASH' ? 'While you count, no one can record cash coming in or going out.' : scope === 'STOCK' ? 'While you count, no one can record sales, returns or other stock changes.' : 'While you count, no one can record sales, returns, stock changes or cash coming in or going out.'} Count first. You will see the numbers in the shop records after you confirm your count. Finish or cancel this check to allow those records again.`, confirm: `Start ${title.toLowerCase()} check` })) return;
-                await command('start', { on_duty: onDuty });
+                if (missing.length && !await confirmation.ask({ title:'Skip these phones?',
+                    message: missing.map(item => item.name).join(', ') + '. Some records may still be on these phones. They may arrive after the check. Your reasons will be saved.',
+                    confirm:'Skip and start', danger:true })) return;
+                await command('start', { on_duty: onDuty, proof:plan.value.proof, exclude:exclusions.value });
+                plan.value = null;
             } catch (e) { error.value = message(e); }
         }
         async function confirmCommand(name, body, title, text) {
@@ -355,14 +380,24 @@ export const CashControlsPanel = {
             h('p', `${scope === 'CASH' ? 'Count the cash in your shop.' : scope === 'STOCK' ? 'Count each item in your shop.' : 'Count the cash and each item in your shop.'} Save your count, then confirm it. Compare it with the shop records and add a reason if the numbers differ. A difference does not tell us who caused it.`),
             ...feedback(error.value, notice.value),
             props.readOnly && h(UiInformationPanel, { title: 'You can only look at this check', message: 'You can look at saved checks, but you cannot change them.' }),
-            !online.value && h(UiInformationPanel, { title: 'Connect to continue', message: `Connect to the internet to use this page. Anything already saved is safe. New entries cannot be saved while you are offline.` }),
+            !online.value && h(UiInformationPanel, { title: 'Connect to continue', message: `Connect to the internet to use this page. Anything already saved is safe. Reopen the app to continue a count you downloaded earlier.` }),
             storageWarning.value && h(UiInformationPanel, { title: 'Keep this check number', message: `Keep this page open and copy this number: ${savedMarker.value?.control_public_id || selectedId.value || startId.value}. We could not keep it in this browser. Ask for help before clearing browser data.` }),
             unknown.value && h(UiInformationPanel, { title: 'Check what was saved first', message: `We do not yet know if your last action was saved. Tap “Check what was saved”. Keep this number: ${savedMarker.value?.control_public_id || selectedId.value || startId.value}. We will not send it again unless you choose to.` }),
             action('Check what was saved', () => load(true), pending.value || loading.value || !online.value),
             loading.value ? h(UiLoading, { label: `Loading ${title} check` }) : !selectedId.value ? h('div', [
+                has('count') && h(PhysicalCounts,{ profileScope:props.recoveryScope,disabled:blocked.value }),
                 !has('start') && h('p', 'You can open past checks below. Ask the shop owner if a new check is needed.'),
                 has('start') && h('form', { class: 'commercial-form', onSubmit: start }, [
                     h('h2', `Start a ${title.toLowerCase()} check`),
+                    h('p','In Shop devices, refresh and pause each phone. Check them here within five minutes.'),
+                    action('Check phones before starting',checkPhones,blocked.value),
+                    plan.value && h('p', {role:'status'}, plan.value.devices.length ? 'Check the list below.' : 'No active shop phones.'),
+                    ...(plan.value?.devices ?? []).map(item => h('div',{key:item.id},[
+                        h('p',item.name + ' · ' + (item.problem || 'Paused and checked')),
+                        item.problem && props.isOwner && has('exclude_device') && field('skip-' + item.id,
+                            'Why must you skip ' + item.name + '?', exclusions.value[item.id] || '',
+                            value => { exclusions.value[item.id] = value; },{ maxlength:500, disabled:blocked.value }),
+                    ])),
                     h('p', 'You can add who worked in the shop. Leave any time you do not know empty. If the person is still working, leave “Finished work” empty.'),
                     field('cash-members-search', 'Who worked in the shop?', search.value, v => { search.value = v; }, { type: 'search', disabled: blocked.value }),
                     action('Find staff', memberSearch, blocked.value),
@@ -377,7 +412,7 @@ export const CashControlsPanel = {
                     ])),
                     memberPages.value > 1 && pages('Staff pages', memberPage, memberPages, memberSearch),
                     h('p', `${Object.keys(duty.value).length} people added.`),
-                    submit(`Start ${title.toLowerCase()} check`, blocked.value, { loading: pending.value }),
+                    submit(`Start ${title.toLowerCase()} check`, blocked.value || !plan.value, { loading: pending.value }),
                 ]),
                 h('h2', `Past ${title.toLowerCase()} checks`),
                 !error.value && !records.value.length && h('p', `No ${title.toLowerCase()} checks on this page.`),
@@ -395,7 +430,7 @@ export const CashControlsPanel = {
                 hasStock && h('p', `Stock records from ${when(control.value.stock_period_starts_at)} to ${when(control.value.cutoff_at)}`),
                 control.value.generation_changed && h(UiInformationPanel, { title: 'This check must be started again', message: 'DawaTrack has changed since this check started. Ask the shop owner to cancel this check and start again. Your saved work will be kept.' }),
                 h('h3', 'Check shop phones and computers'),
-                h('p', control.value.readiness.required === 0 ? 'There were no shop phones or computers on the list when this check started.' : 'Open this check on each shop phone or computer listed below and tap the ready button. If one is not available, the owner can give a reason to skip it. All must be ready or skipped before you confirm the count. This does not send any unsaved sales from a phone.'),
+                h('p', control.value.readiness.required === 0 ? 'There were no shop phones or computers on the list when this check started.' : 'Open this check on each shop phone or computer listed below and tap the ready button. If one is not available, the owner can give a reason to skip it. All must be ready or skipped before you confirm the count. This does not send any unsaved sales from a phone. After all checks finish, use Shop devices to end the pause and refresh.'),
                 h('p', `${control.value.readiness.resolved} of ${control.value.readiness.required} shop phones or computers checked.`),
                 control.value.status !== 'FINALIZED' && control.value.status !== 'ABORTED' && control.value.current_device_public_id && control.value.current_device_required
                     && action('This phone or computer is ready', acknowledge, blocked.value || control.value.generation_changed),
@@ -408,6 +443,9 @@ export const CashControlsPanel = {
                 ])),
                 pages('Phone and computer pages', devicePage, devicePages, () => load(true)),
                 control.value.status === 'COUNTING' && h('div', [
+                    has('count') && control.value.count_pilot && control.value.current_device_required && h(PhysicalCounts,{
+                        key:control.value.public_id, id:control.value.public_id, scope, profileScope:props.recoveryScope, disabled:progressBlocked.value,
+                    }),
                     h('p', 'Count what is in the shop first. Save each count, then confirm it. After that, a person allowed to check the numbers can compare them with the shop records.'),
                     has('count') && control.value.count && h('form', { class: 'commercial-form', onSubmit: event => {
                         event.preventDefault(); command('count', { amount: amount.value, expected_updated_at: control.value.count.revision });
