@@ -82,7 +82,11 @@ export async function download(scope, pin, signal, notice, sendOnly = false, tes
             }
         }
         await work.applyDownload(request, data);
-        if (ack && applied) return review;
+        if (ack && applied) {
+            window.dispatchEvent(new Event('dt:records-refreshed'));
+            await send.report(true);
+            return review;
+        }
         if (data.complete) applied = true;
     }
 }

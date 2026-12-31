@@ -1,3 +1,5 @@
+import { ExceptionReview } from './exception-review.js';
+import { LocalTrading } from './local-trading.js';
 import { OfflinePin } from './offline-pin.js';
 import { refreshTrust } from '../shared/offline-trust.js';
 import { apiRequest } from '../api/http-client.js';
@@ -130,8 +132,12 @@ export const DevicesPanel = {
             h('p', 'An installation identifies this browser in this Shop. Your login and permissions still control what you can do. Device status does not enable offline business work.'),
             h('details', [
                 h('summary', 'Add this shop to your home screen'),
-                h('p', 'Open your browser menu and choose “Install app” or “Add to Home Screen”. On iPhone, use Share in Safari. You still need internet to record sales.'),
+                h('p', 'Open your browser menu and choose “Install app” or “Add to Home Screen”. On iPhone, use Share in Safari. Check your saved records before entering a sale online.'),
             ]),
+            current.value?.status === 'REVOKED' && h('p', 'This device can no longer be used. Contact the owner. Keep the saved data.'),
+            current.value?.status === 'ACTIVE' && h(LocalTrading, {
+                key: 'status-' + props.recoveryScope, scope: props.recoveryScope, statusOnly: true,
+            }),
             current.value?.status === 'ACTIVE' && h(OfflinePin, {
                 key: props.recoveryScope, scope: props.recoveryScope, disabled: blocked.value,
                 canCheck: !loading.value && !pending.value && online.value && !storageError.value,
@@ -155,11 +161,21 @@ export const DevicesPanel = {
                 props.isOwner && h('div', [
                     field('device-reason', 'Reason for revocation or installation recovery', reason.value, value => { reason.value = value; }, { multiline: true, maxlength: 500, disabled: blocked.value || unknown.value }),
                     !current.value && marker.value && action('Recover this installation', recover, blocked.value || unknown.value || !reason.value.trim()),
+                    online.value && h(ExceptionReview, { key: props.recoveryScope, readOnly: props.readOnly }),
                     h('h2', 'Registered shop devices'),
+                    h('p', 'These are last known reports. A phone may have saved more since then.'),
                     !rows.value.length && h('p', 'No devices to show on this page.'),
                     ...rows.value.map(row => h('article', { key: row.public_id, class: 'ui-card' }, [
                         h('h3', row.display_name), h('p', row.status),
                         h('p', `Last seen online (UTC): ${row.last_seen_at || 'Not yet seen'}`),
+                        row.progress ? h('div', [
+                            h('p', 'Last download sent (UTC) · ' + (row.progress.downloaded_at || 'Unknown')),
+                            h('p', 'Download confirmed (UTC) · ' + (row.progress.acknowledged_at || 'Unknown')),
+                            row.progress.awaiting_ack && h('p', 'Waiting for download confirmation.'),
+                            h('p', 'Waiting to send at last report · ' + (row.progress.pending ?? 'Unknown') +
+                                ' · Report time (UTC) · ' + (row.progress.reported_at || 'Unknown')),
+                            h('p', 'Sent records needing a decision · ' + row.progress.open),
+                        ]) : h('p', 'No known report for this device.'),
                         row.revocation_reason && h('p', `Revocation reason: ${row.revocation_reason}`),
                         row.status === 'ACTIVE' && h('form', { class: 'commercial-form', onSubmit: event => {
                             event.preventDefault(); command(`${root}/${row.public_id}/rename`, { display_name: edits.value[row.public_id] || row.display_name }, 'Device name saved.');

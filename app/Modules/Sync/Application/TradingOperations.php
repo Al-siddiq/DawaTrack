@@ -51,6 +51,13 @@ final class TradingOperations
             $payments = new DebtPaymentService($this->db, $this->access, $this->audit, $this->changes, $this->request);
             return [$payments->submit($c, $cmd, $device), []];
         }
+        foreach ($parents as $parent) {
+            $detail = json_decode($parent['outcome_detail'], true, 8, JSON_THROW_ON_ERROR);
+            if ($parent['operation_type'] !== 'customer.credit_create' || $parent['resource_public_id'] !== ($p['customer_public_id'] ?? null)
+                || ($detail['linked_hash'] ?? '') !== bin2hex($message->hash)) {
+                throw new ApiException('LINKED_SALE_CHANGED', 'Review the original credit sale.', 409);
+            }
+        }
         $sale = $message->linked?->command ?? $cmd;
         foreach ($sale['payload']['items'] as $line) {
             if ($line['unit_selling_price'] !== $line['observed_price'] &&
@@ -70,13 +77,6 @@ final class TradingOperations
             $customers = new CustomerService($this->db, $this->access, $this->audit, $this->changes);
             return [$customers->submit($c, $cmd, $device), ['linked_hash' => bin2hex($message->linked->hash),
                 'linked_operation_id' => $sale['operation_id']]];
-        }
-        foreach ($parents as $parent) {
-            $detail = json_decode($parent['outcome_detail'], true, 8, JSON_THROW_ON_ERROR);
-            if ($parent['operation_type'] !== 'customer.credit_create' || $parent['resource_public_id'] !== ($p['customer_public_id'] ?? null)
-                || ($detail['linked_hash'] ?? '') !== bin2hex($message->hash)) {
-                throw new ApiException('LINKED_SALE_CHANGED', 'Review the original credit sale.', 409);
-            }
         }
         $posting = new SalePostingService($this->db, $this->access, $this->audit, $this->changes, $this->request);
         return $posting->submit($c, $cmd, $device, in_array('sale.price_override', $original, true));

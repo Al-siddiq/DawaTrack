@@ -187,7 +187,7 @@ export async function movements(root, session, refresh = () => {}, mode = '') {
         for (const line of row.stock) say(lineLabel(line));
         if (row.channel) say(channelName(row.channel) + ' ' + sign(row.type) + '₦' + row.amount);
         say('Local reference ' + row.id);
-        say(!row.state ? 'Waiting for confirmation' : row.state === 'ACCEPTED'
+        say(row.decision ? 'Checked by the owner.' : !row.state ? 'Waiting for confirmation' : row.state === 'ACCEPTED'
             ? 'Confirmed · ' + row.reference : 'Needs checking online. Keep this record.');
     }
     root.replaceChildren(box, error);

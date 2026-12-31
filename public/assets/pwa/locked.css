@@ -47,3 +47,7 @@ header img { object-fit: contain; }
 @media print {
     main > :not(#trading), #trading button { display: none; }
 }
+#activity article { border-left: .25rem solid #996000; padding-left: .75rem; margin-block: 1rem; }
+#activity h2 { font-size: 1.15rem; }
+#activity h3 { font-size: 1rem; }
+#activity p { margin: .4rem 0; }

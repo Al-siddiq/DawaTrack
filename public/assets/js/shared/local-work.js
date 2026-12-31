@@ -114,6 +114,8 @@ export function localWork(session, current) {
             }
         }
         if (input.token) {
+            meta.decisions = previous?.decisions ?? {};
+            meta.reviews = input.reviews === true;
             meta.trading = input.trading === true;
             meta.movements = input.movements === true;
             meta.token = input.token;
@@ -223,7 +225,7 @@ export function localWork(session, current) {
                 }
                 const effects = await correlations(page);
                 requireFact(typeof page.view === 'string' && page.view.length === 64);
-                await store.profiles.update(profile, { view: page.view, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
+                await store.profiles.update(profile, { view: page.view, reviews: page.reviews === true, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
                 await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
@@ -265,7 +267,7 @@ export function localWork(session, current) {
                 kinds.push('customer');
                 if (has('debt.view')) kinds.push('bill');
             }
-            return { kinds, trading: base.trading, movements: base.movements, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
+            return { kinds, reviews: base.reviews, trading: base.trading, movements: base.movements, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
                 asOf: base.asOf, pendingAck: base.ack };
         });
     }
@@ -494,6 +496,83 @@ export function localWork(session, current) {
         });
     }
 
+    const statusTables = [store.outbox, store.deliveries, store.overlay, store.leaders, store.downloads];
+    async function activity() {
+        return transaction(statusTables, false, async (base, expired) => {
+            ready(base);
+            const rows = await store.outbox.where('[device+sequence]').between(
+                [device, Dexie.minKey], [device, Dexie.maxKey]).toArray();
+            rows.sort((a,b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1);
+            const leader = await store.leaders.get(device);
+            const totals = new Map(), cards = [];
+            let first, waiting = 0, refreshing = 0, hidden = false;
+            for (const row of rows) {
+                const delivery = await store.deliveries.get(row.id);
+                if (!delivery?.terminal) first ??= row.profile;
+                if (row.profile !== profile || base.covered.includes(row.id)) continue;
+                const command = await unpack(row, 'command', row.id, row.sequence);
+                if (!permitted(command.type, rights, base)) {
+                    hidden = true;
+                    continue;
+                }
+                const card = { id: row.id, type: command.type, time: command.client_occurred_at };
+                if (delivery?.terminal) {
+                    const result = await unpack(delivery, 'receipt', row.id);
+                    if (result.state === 'ACCEPTED') { refreshing++; continue; }
+                    cards.push({ ...card, state: result.state, code: result.code, decision: base.decisions?.[row.id] });
+                    continue;
+                }
+                waiting++;
+                const effect = await store.overlay.get(row.id);
+                const sending = leader?.id === row.id && leader.until > Date.now();
+                cards.push({ ...card, state: !effect ? 'BLOCKED' : sending ? 'SENDING' :
+                    delivery?.paused ? 'PAUSED' : delivery?.uncertain ? 'UNCERTAIN' : 'WAITING' });
+                if (!effect) continue;
+                for (const item of await unpack(effect, 'effect', row.id)) {
+                    if (item.kind === 'money' && has('financial.view') && !base.cash) {
+                        totals.set(item.id, (totals.get(item.id) ?? 0n) + signed(item.delta, 2));
+                    }
+                    if (item.kind === 'debt' && has('debt.view') && has('customer.view') && !base.cash) {
+                        totals.set('DEBT', (totals.get('DEBT') ?? 0n) + signed(item.delta, 2));
+                    }
+                }
+            }
+            return { asOf: base.asOf, ack: base.ack, partial: Boolean(await store.downloads.get(profile)), expired,
+                cards, waiting, refreshing, hidden, other: waiting > 0 && first !== profile,
+                totals: [...totals].map(([key, value]) => [key, decimal(value, 2)]) };
+        });
+    }
+
+    // Only the authenticated sender reports an installation count. Never show another profile's records.
+    async function reportProgress(post) {
+        const report = await transaction([store.outbox, store.deliveries], false, async (base, expired) => {
+            if (!base?.reviews || expired || base.suspended || base.marker !== grant.marker) return null;
+            const rows = await store.outbox.where('[device+sequence]').between(
+                [device, Dexie.minKey], [device, Dexie.maxKey]).toArray();
+            const states = await store.deliveries.bulkGet(rows.map(row => row.id));
+            const pending = states.filter(state => !state?.terminal).length;
+            return { pending, provision_id: profile, generation: base.generation, marker: grant.marker,
+                ids: base.excluded.filter(id => !base.decisions?.[id]) };
+        });
+        if (!report) return;
+        const { ids, ...facts } = report;
+        for (let offset = 0; offset < Math.max(1, ids.length); offset += 100) {
+            const batch = ids.slice(offset, offset + 100);
+            const { resolved } = await post('progress', { ...facts, ids: batch });
+            if (!resolved.length) continue;
+            await transaction([], false, async base => {
+                ready(base);
+                requireFact(base.generation === facts.generation);
+                base.decisions ??= {};
+                for (const item of resolved) {
+                    requireFact(batch.includes(item.operation_id) && ['MATCH','DISMISS','CORRECT'].includes(item.decision));
+                    base.decisions[item.operation_id] = item.decision;
+                }
+                await store.coverage.put({ profile, box: await pack(base, 'coverage') });
+            });
+        }
+    }
+
     async function receipt(id) {
         return transaction([store.outbox, store.deliveries], false, async base => {
             const rowCommand = await store.outbox.get(id);
@@ -520,7 +599,7 @@ export function localWork(session, current) {
                 const { type, payload, client_occurred_at } = command;
                 const stock = type === 'intake.receive' ? payload.items : type === 'stock.remove' ? [payload] : [];
                 rows.push({ id: row.id, sequence: row.sequence, type, time: client_occurred_at,
-                    state: result?.state, reference: result?.stock_intake_public_id ??
+                    decision: base.decisions?.[row.id], state: result?.state, reference: result?.stock_intake_public_id ??
                         result?.stock_movement_public_id ?? result?.resource_id,
                     channel: payload.channel, amount: payload.amount, reason: payload.movement_type,
                     stock: stock.map(({ product_public_id, quantity, observed_unit }) =>
@@ -541,7 +620,7 @@ export function localWork(session, current) {
                 if (!['sale.complete', 'debt.collect'].includes(cmd.type) || !permitted(cmd.type, rights, base)) continue;
                 const delivery = await store.deliveries.get(row.id);
                 const result = delivery?.terminal ? await unpack(delivery, 'receipt', row.id) : null;
-                transactions.push({ ...cmd, result, covered: base.covered.includes(row.id) });
+                transactions.push({ ...cmd, result, decision: base.decisions?.[row.id], covered: base.covered.includes(row.id) });
             }
             for (const draft of await store.drafts.where('profile').equals(profile).toArray()) {
                 if (draft.slip) continue;
@@ -630,7 +709,7 @@ export function localWork(session, current) {
     }
 
     return {
-        claim, finish, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        claim, finish, activity, reportProgress, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

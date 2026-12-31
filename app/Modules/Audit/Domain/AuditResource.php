@@ -11,6 +11,7 @@ final class AuditResource
     private const TYPES = [
         'platform_admin_authentication',
         'registered_device',
+        'sync_resolution',
         'financial_movement',
         'debt_payment',
         'receivable_adjustment',
