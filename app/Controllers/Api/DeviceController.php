@@ -83,21 +83,32 @@ final class DeviceController extends CommercialController
             && filter_var(env('offline.expensePilot', false), FILTER_VALIDATE_BOOLEAN);
     }
 
+    private function tradingPilot(): bool
+    {
+        return in_array(ENVIRONMENT, ['development', 'testing'], true)
+            && filter_var(env('offline.tradingPilot', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
     public function exchange(string $action)
     {
         return $this->execute(function ($context) use ($action) {
-            if (!$this->expensePilot()) {
-                throw new ApiException('UNSUPPORTED_COMMAND', 'This shop still needs internet for expense entry.', 409);
+            if (!$this->expensePilot() && !$this->tradingPilot()) {
+                throw new ApiException('UNSUPPORTED_COMMAND', 'This shop still needs internet to record transactions.', 409);
             }
-            $message = \App\Modules\Sync\Domain\ExpenseEnvelope::read($this->request->getBody());
+            $message = \App\Modules\Sync\Domain\OperationEnvelope::read($this->request->getBody());
             $db = db_connect();
-            (new \App\Modules\FinancialMovement\Infrastructure\FinancialMovementSchema($db))->requireReady();
+            $expense = $message->command['type'] === 'money.expense';
+            if (!($expense ? $this->expensePilot() : $this->tradingPilot())) {
+                throw new ApiException('UNSUPPORTED_COMMAND', 'This type of record is unavailable here.', 409);
+            }
+            if ($expense) (new \App\Modules\FinancialMovement\Infrastructure\FinancialMovementSchema($db))->requireReady();
             $audit = Services::auditService();
             $changes = Services::changeSequenceService();
             $participant = new \App\Modules\FinancialMovement\Application\MovementRecordingService(
                 $db, $this->access(), $audit, $changes, Services::requestContext()
             );
-            $exchange = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes, $participant);
+            $exchange = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes, $participant,
+                new \App\Modules\Sync\Application\TradingOperations($db, $this->access(), $audit, $changes, Services::requestContext()));
             return $this->ok($exchange->run($context, $this->proof(), $message, $action === 'outcome'));
         });
     }
@@ -106,7 +117,9 @@ final class DeviceController extends CommercialController
     {
         return $this->execute(function ($context) use ($action) {
             $service = new ShopDownload(db_connect(), $this->access(), $this->trust(), Services::changeSequenceService());
-            return $this->ok($service->run($context, $this->proof(), $action, $this->input()));
+            $page = $service->run($context, $this->proof(), $action, $this->input());
+            if (!empty($page['complete'])) $page['trading'] = $this->tradingPilot();
+            return $this->ok($page);
         });
     }
 

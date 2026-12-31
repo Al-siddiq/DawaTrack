@@ -195,9 +195,10 @@ export function render(_ctx, _cache) {
                 (_ctx.page==='sale-drafts' && _ctx.context.capabilities.view_sale_drafts)
                   ? (_openBlock(), _createBlock(_component_SaleDraftPanel, {
                       key: 11,
+                      "recovery-scope": _ctx.context.current_user?.recovery_scope||'',
                       permissions: _ctx.context.permissions,
                       "read-only": _ctx.readOnly
-                    }, null, 8 /* PROPS */, ["permissions", "read-only"]))
+                    }, null, 8 /* PROPS */, ["recovery-scope", "permissions", "read-only"]))
                   : _createCommentVNode("v-if", true),
                 (_ctx.page==='operational-reports' && _ctx.context.capabilities.view_operational_reports)
                   ? (_openBlock(), _createBlock(_component_OperationalReportsPanel, {

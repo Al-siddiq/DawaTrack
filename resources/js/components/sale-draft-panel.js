@@ -1,3 +1,4 @@
+import { LocalTrading } from './local-trading.js';
 import { useTradingConfirm, stateLabel, fieldSummary } from './trading-ui.js';
 import { UiLoading, UiField } from './ui/index.js';
 import { useNavigationGuard, announceWorkspaceHash as replaceLocation } from '../shared/workspace-navigation.js';
@@ -13,7 +14,7 @@ const localTime = utc => {
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 };
 export const SaleDraftPanel = {
-    props: { permissions: { type: Array, default: () => [] }, readOnly: { type: Boolean, default: true } },
+    props: { recoveryScope: String, permissions: { type: Array, default: () => [] }, readOnly: { type: Boolean, default: true } },
     setup(props) {
         let alive = true;
         const announceWorkspaceHash = hash => { if (alive) replaceLocation(hash); };
@@ -159,7 +160,9 @@ export const SaleDraftPanel = {
         const select = (id, label, value, update, options) => h(UiField, { id, label, errors: validation.value[id === 'sale-customer' ? 'customer_public_id' : 'product_public_id'] || [] }, { default: ({ controlAttrs }) => h('select', { ...controlAttrs, class: 'form-select', value, disabled: disabled.value, onChange: event => update(event.target.value) }, options) });
         return () => h('section', { class: 'workspace commercial-workspace trading-screen ui-scope', 'aria-busy': pending.value }, [
             h('h2', { ref: heading, tabindex: '-1' }, receipt.value ? 'Saved sale' : 'Unfinished sales'), h('p', 'Add products, check what the customer paid, then save the sale.'),
-            !online.value && h('p', { class: 'alert alert-warning' }, 'You are offline. Changes are disabled and are not queued.'),
+            !props.readOnly && record.value && !draft.value && !pending.value && !uncertain.value &&
+                h(LocalTrading, { key: props.recoveryScope, scope: props.recoveryScope }),
+            !online.value && h('p', { class: 'alert alert-warning' }, 'You are offline. This online form cannot save changes.'),
             props.readOnly && h('p', { class: 'alert alert-warning' }, 'Your current access permits viewing only.'),
             ...feedback(error.value, notice.value), fieldSummary(validation.value, { cash_amount: 'sale-cash_amount', transfer_amount: 'sale-transfer_amount', due_date: 'sale-due_date', quantity: 'sale-quantity', unit_selling_price: 'sale-price', customer_public_id: 'sale-customer', occurred_at: 'sale-occurred' }), confirmation.render(), pending.value && h(UiLoading, { label: 'Updating this sale…' }),
             receipt.value ? h('section', [h(SaleReceipt, { sale: receipt.value, permissions: props.permissions }), action('View sales and returns', () => { location.hash = `#sale/${receipt.value.public_id}`; window.dispatchEvent(new Event('hashchange')); }, pending.value || !online.value), action('Start another sale', () => { receipt.value = null; draft.value = null; preview.value = null; resetLine(); announceWorkspaceHash('#sale-drafts'); load(); }, pending.value || !online.value)]) : !draft.value ? h('section', [

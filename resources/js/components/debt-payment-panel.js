@@ -1,3 +1,4 @@
+import { LocalTrading } from './local-trading.js';
 import { correctionHash } from './debt-correction-panel.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, money, message, has, pager } from './commercial-ui.js';
@@ -169,7 +170,11 @@ export const DebtPaymentPanel = {
             h('h2', { ref: heading, tabindex: '-1' }, props.mode === 'new' ? 'Receive payment' : props.mode === 'history' ? 'Customer payments' : 'Saved customer payment'),
             action('Back to customer bills', () => confirmation.guard(() => go(`#customers/debt/${props.customerId}`)), busy.value || saving.value),
             ...confirmation.render(),
-            !online.value && h(UiInformationPanel, { severity: 'warning', message: 'You are offline. Connect before reviewing or saving a payment. Nothing is queued.' }), !view.value && h(UiInformationPanel, { severity: 'warning', message: 'You are not allowed to view customer payments.' }),
+            props.mode === 'new' && collect.value && !props.readOnly && !dirty.value && !busy.value && !saving.value &&
+                !pendingIdentity.value && phase.value === 'input' && h(LocalTrading, {
+                    key: props.recoveryScope + props.customerId, scope: props.recoveryScope, customerId: props.customerId,
+                }),
+            !online.value && h(UiInformationPanel, { severity: 'warning', message: 'You are offline. This online form cannot save payments.' }), !view.value && h(UiInformationPanel, { severity: 'warning', message: 'You are not allowed to view customer payments.' }),
             error.value && h(UiAlert, { severity: 'error', message: error.value, persistent: true }),
             fieldSummary(validation.value, { amount: 'debt-payment-amount', allocations: 'debt-assignments', external_reference: 'debt-payment-reference', reason: 'debt-payment-reason' }),
             (busy.value || saving.value) && h(UiLoading, { label: saving.value ? 'Saving this payment…' : 'Loading payment details…' }),

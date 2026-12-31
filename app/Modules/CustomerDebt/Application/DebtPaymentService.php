@@ -13,6 +13,7 @@ use App\Modules\CustomerDebt\Infrastructure\{DebtPaymentRepository, DebtSchema};
 use App\Modules\Reconciliation\Application\CashControlGuard;
 use App\Modules\Sales\Application\CommercialAccess;
 use App\Modules\Sync\Application\ChangeSequenceService;
+use App\Modules\Sync\Domain\ChangeCommand;
 use App\Modules\TenantShop\Infrastructure\ShopContext;
 use CodeIgniter\Database\BaseConnection;
 
@@ -65,7 +66,49 @@ final class DebtPaymentService
         });
     }
 
-    private function review(ShopContext $context, array $command): array
+    /** Compare the actual allocation under the same locks used by the online preview. */
+    public function submit(ShopContext $context, array $facts, int $device): \App\Modules\Sync\Domain\PublishedChange
+    {
+        if ($this->database->transDepth !== 1) throw new \LogicException('A receipt transaction is required.');
+        (new DebtSchema($this->database))->requireReady();
+        $input = $facts['payload'];
+        $expected = $input['reviewed_bills'];
+        unset($input['reviewed_bills']);
+        $command = DebtPaymentInput::normalize($input + ['public_id' => $facts['resource_id'], 'occurred_at' => $facts['client_occurred_at']]);
+        if ($this->database->table('debt_payments')->where('public_id', $command['public_id'])->countAllResults()) {
+            throw new ApiException('DEBT_IDENTITY_CONFLICT', 'Check the original payment.', 409);
+        }
+        $review = $this->review($context, $command, $expected);
+        $customer = $this->repository->customer($context, $command['customer_public_id']);
+        $commands = (new DebtPaymentPostingParticipant($this->database, $this->audit, $this->request))
+            ->append($context, $customer, $command, $review, device: $device, operation: $facts['operation_id']);
+        $published = $this->changes->publish(array_map(fn (ChangeCommand $change) => new ChangeCommand(
+            $change->tenantId, $change->shopId, $change->resourceType, $change->resourcePublicId,
+            $change->kind, $facts['operation_id']), $commands));
+        return end($published);
+    }
+
+    public static function verifySplit(array $bills, array $allocations, array $expected): void
+    {
+        $byId = array_column($bills, null, 'public_id');
+        $actual = [];
+        foreach ($allocations as $part) {
+            $id = $part['receivable_public_id'];
+            $bill = $byId[$id];
+            $actual[] = ['receivable_public_id' => $id, 'outstanding_amount' => $bill['outstanding_amount'],
+                'adjustment_delta' => $bill['adjustment_delta'], 'collected_amount' => $bill['collected_amount'],
+                'due_date' => $bill['due_date'], 'applied_amount' => $part['amount']];
+        }
+        foreach ($actual as $i => $part) {
+            ksort($actual[$i]);
+            if (isset($expected[$i])) ksort($expected[$i]);
+        }
+        if ($expected !== $actual) {
+            throw new ApiException('DEBT_REVIEW_STALE', 'The bills changed. Check the payment again.', 409);
+        }
+    }
+
+    private function review(ShopContext $context, array $command, ?array $expected = null): array
     {
         AuditOccurrence::supplied($command['occurred_at']);
         if ($command['channel'] === 'CASH') (new CashControlGuard($this->database))->assertCanAffectCash($context);
@@ -73,6 +116,7 @@ final class DebtPaymentService
         // Inactive identity may still repay a legitimate existing debt.
         $bills = $this->repository->balances($context, (int) $customer['id'], true);
         $plan = (new DebtAllocationPlanner())->plan($bills, $command['amount'], $command['allocation_mode'], $command['allocations']);
+        if ($expected !== null) self::verifySplit($bills, $plan['allocations'], $expected);
         $allocations = array_map(static function (array $allocation): array {
             unset($allocation['receivable_id']);
             return $allocation;
@@ -93,6 +137,7 @@ final class DebtPaymentService
         $payment = $this->repository->payment($context, $command['public_id']);
         if ($payment['reversal_of_debt_payment_id'] !== null) throw new ApiException('DEBT_IDENTITY_CONFLICT', 'This reference belongs to a different payment action.', 409);
         $recorded = $this->repository->recordedEvidence($context, $command['public_id']);
+        if ($expected !== null) self::verifySplit($bills, $plan['allocations'], $expected);
         $allocations = array_map(static fn(array $a): array => [
             'receivable_public_id' => $a['receivable_public_id'], 'amount' => (string) $a['amount'], 'allocation_order' => (int) $a['allocation_order'],
         ], $this->repository->allocations($context, (int) $payment['id']));

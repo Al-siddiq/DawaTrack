@@ -1,3 +1,6 @@
+import { trading } from '/assets/js/shared/trading.js';
+const trade = document.querySelector('#trading');
+const hint = document.querySelector('.hint');
 import { localWork } from '/assets/js/shared/local-work.js';
 import { profiles, unlock, readOnly, onLock, refreshTrust, lockOthers } from '/assets/js/shared/offline-trust.js';
 
@@ -16,6 +19,9 @@ let session, generation = 0, lastActivity;
 
 function lock() {
     generation++;
+    trade.replaceChildren();
+    trade.hidden = true;
+    hint.hidden = false;
     session = null;
     icon.src = originalIcon;
     panel.hidden = true;
@@ -68,7 +74,7 @@ async function browse(append) {
                 li.textContent = item.name + (item.status === 'INACTIVE' ? ' (inactive)' : '');
             } else {
                 const buyer = await active.work.balance('customer', item.customer);
-                li.textContent = (buyer.customer?.name ?? 'Customer') + ' · ₦' + item.amount +
+                li.textContent = (buyer.customer?.name ?? 'Customer') + ' · ₦' + (await active.work.balance('bill', item.id)).working +
                     ' owed' + (item.due_date ? ' · Due ' + item.due_date : '');
             }
             fragment.append(li);
@@ -92,7 +98,8 @@ async function show() {
         const saved = active.saved;
         if (session !== active) return;
         if (saved) {
-            state.textContent = 'View only. Saved ' + new Date(saved.asOf).toLocaleString() +
+            if (expired) { trade.replaceChildren(); trade.hidden = true; }
+            state.textContent = (trade.hidden ? 'View only. Saved ' : 'Saved ') + new Date(saved.asOf).toLocaleString() +
                 '. Records may have changed.' + (saved.pendingAck ? ' Connect to confirm the download.' : '') +
                 (expired ? ' Check your access online.' : '');
             return;
@@ -131,6 +138,13 @@ form.onsubmit = async event => {
             }
             panel.hidden = !kind.options.length;
             if (!panel.hidden) await browse(false);
+            if (saved.trading && !saved.readOnly && !saved.pendingAck && session === result) {
+                const host = document.createElement('div');
+                trade.replaceChildren(host);
+                trade.hidden = false;
+                hint.hidden = true;
+                await trading(host, result, () => panel.hidden ? null : browse(false));
+            }
         }
         await show();
     } catch (error) {

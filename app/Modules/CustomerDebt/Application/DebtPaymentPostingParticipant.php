@@ -19,7 +19,8 @@ final class DebtPaymentPostingParticipant
     public function __construct(private readonly BaseConnection $database, private readonly AuditService $audit, private readonly RequestContext $request) {}
 
     public function append(ShopContext $context, array $customer, array $command, array $review,
-        ?int $reversal = null, string $action = 'debt_payment.recorded', ?string $commandFingerprint = null, array $links = []): array
+        ?int $reversal = null, string $action = 'debt_payment.recorded', ?string $commandFingerprint = null, array $links = [],
+        ?int $device = null, ?string $operation = null): array
     {
         if ($this->database->transDepth < 1) throw new \LogicException('An owning transaction is required.');
         $now = UtcTimestamp::now();
@@ -31,7 +32,8 @@ final class DebtPaymentPostingParticipant
             'correlation_id' => $this->request->requestId(), 'created_at' => $now,
         ]);
         $paymentId = (int) $this->database->insertID();
-        $actor = AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId);
+        $actor = $device !== null ? AuditActor::tenantDevice($context->userId, $context->membershipId, $context->tenantId, $context->shopId, $device)
+            : AuditActor::tenantUser($context->userId, $context->membershipId, $context->tenantId, $context->shopId);
         foreach ($review['allocations'] as $index => $allocation) {
             $bill = $this->database->table('receivables')->select('id')->where([
                 'tenant_id' => $context->tenantId, 'shop_id' => $context->shopId, 'customer_id' => $customer['id'],
@@ -57,14 +59,14 @@ final class DebtPaymentPostingParticipant
                     'receivable_public_id' => $a['receivable_public_id'], 'amount' => $a['amount'], 'allocation_order' => $i + 1,
                 ], $review['allocations'], array_keys($review['allocations']))), 'command_fingerprint' => $commandFingerprint ?? DebtPaymentInput::fingerprint($command),
                 'customer_balance_before' => $review['customer_balance_before'], 'customer_balance_after' => $review['customer_balance_after']] + $links,
-            occurrence: AuditOccurrence::supplied($command['occurred_at']),
+            occurrence: AuditOccurrence::supplied($command['occurred_at'], $operation),
         ));
         $commands = [new ChangeCommand($context->tenantId, $context->shopId, 'debt_payment', $command['public_id']),
             new ChangeCommand($context->tenantId, null, 'customer', $command['customer_public_id'])];
         foreach ($review['allocations'] as $index => $allocation) {
             $this->audit->append(new AuditAppendCommand(
                 $actor, 'debt_payment.allocated', AuditCategory::DEBT, 'debt_payment', $command['public_id'], $command['reason'],
-                $allocation + ['allocation_order' => $index + 1], $parent, AuditOccurrence::supplied($command['occurred_at']),
+                $allocation + ['allocation_order' => $index + 1], $parent, AuditOccurrence::supplied($command['occurred_at'], $operation),
             ));
             $commands[] = new ChangeCommand($context->tenantId, $context->shopId, 'receivable', $allocation['receivable_public_id']);
         }

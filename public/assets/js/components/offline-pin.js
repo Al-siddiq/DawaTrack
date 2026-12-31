@@ -53,7 +53,7 @@ export const OfflinePin = {
                 message.value = review ? 'A saved record needs checking. Keep it on this phone.' :
                     test ? 'The test expense was accepted. Check the test shop records.' :
                     sendOnly ? 'No more records are waiting to send.' :
-                    'Shop records saved. Open the app without internet to view them. Sales still need internet.';
+                    'Shop records saved. Open the app without internet to check available actions.';
             } catch (error) {
                 message.value = error.name === 'Error' || error.status ? error.message :
                     'Download stopped. Keep your saved data. Connect and try again.';
@@ -84,7 +84,7 @@ export const OfflinePin = {
                 form.reset();
                 await work;
                 const { persistent } = await storage;
-                message.value = 'Your PIN is saved. You still need internet to record sales.' +
+                message.value = 'Your PIN is saved. Download your shop records while online.' +
                     (persistent ? '' : ' This browser may remove saved data if space runs low.');
             } catch (error) {
                 message.value = (error.name === 'Error' || (error.code && error.status)) ? error.message :
@@ -97,7 +97,7 @@ export const OfflinePin = {
         const digits = { type: 'password', inputmode: 'numeric', pattern: '[0-9]{6,12}', autocomplete: 'new-password' };
         return () => h('details', { class: 'ui-card' }, [
             h('summary', 'Offline PIN and shop records'),
-            h('p', 'Use your own PIN on this phone. Access lasts up to 72 hours or until the shop plan ends. Sales still need internet.'),
+            h('p', 'Use your own PIN on this phone. Access lasts up to 72 hours or until the shop plan ends. Only test shops can save sales offline.'),
             h('form', { onSubmit: save }, [
                 h('fieldset', { disabled: props.disabled || busy.value }, [
                     field('Short name shown on this phone', 'alias', { maxlength: 24, autocomplete: 'off' }),

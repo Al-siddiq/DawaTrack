@@ -28,6 +28,19 @@ final class AccessOpsConnection extends SQLite3\Connection
         if (str_contains($sql, 'information_schema.REFERENTIAL_CONSTRAINTS')) {
             return parent::execute("SELECT 'fk_audit_events_device' AS CONSTRAINT_NAME");
         }
+        // Match the DECIMAL string representation of MySQL for the small whole-naira fixtures.
+        if (str_starts_with($sql, 'SELECT CAST(') && str_ends_with($sql, ' quantity')) {
+            $sql = "SELECT printf('%.4f'," . substr($sql, 7, -9) . ') quantity';
+        }
+        if (str_starts_with($sql, 'SELECT COALESCE(SUM(amount),0.00) amount FROM debt_payment_allocations')) {
+            $sql = str_replace('COALESCE(SUM(amount),0.00)', "printf('%.2f',SUM(amount))", $sql);
+        }
+        if (str_starts_with($sql, 'SELECT b.* FROM (WITH adjustment_totals')) {
+            $sql = str_replace('SELECT b.*', "SELECT b.id,b.public_id,b.due_date,b.posted_at,
+                printf('%.2f',b.original_amount) original_amount,printf('%.2f',b.adjusted_amount) adjusted_amount,
+                printf('%.2f',b.outstanding_amount) outstanding_amount,printf('%.2f',b.collected_amount) collected_amount,
+                printf('%.2f',b.adjustment_delta) adjustment_delta,b.invalid_balance", $sql);
+        }
         return parent::execute(preg_replace('/\s+FOR UPDATE$/', '', $sql));
     }
 }
@@ -246,7 +259,7 @@ final class PlatformAccessTest extends CIUnitTestCase
         return [$db, $context, $proof, $audit, $access, $trust];
     }
 
-    public function testExpenseExchange(): void
+    private function exchangeFixture(): array
     {
         [$db, $context, $proof, $audit, $access, $trust] = $this->scopedDevice();
         $db->query("INSERT INTO membership_permission_grants VALUES (3,1,'financial.view',NULL),(3,1,'financial.record',NULL)");
@@ -265,7 +278,142 @@ final class PlatformAccessTest extends CIUnitTestCase
         $request = service('requestContext');
         $changes = new ChangeSequenceService($db, $request);
         $service = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes,
-            new \App\Modules\FinancialMovement\Application\MovementRecordingService($db, $access, $audit, $changes, $request));
+            new \App\Modules\FinancialMovement\Application\MovementRecordingService($db, $access, $audit, $changes, $request),
+            new \App\Modules\Sync\Application\TradingOperations($db, $access, $audit, $changes, $request));
+        return [$db, $context, $proof, $trust, $service];
+    }
+
+    public function testOfflineCreditChain(): void
+    {
+        [$db, $context, $proof, $trust, $service] = $this->exchangeFixture();
+        foreach (['sale.record', 'customer.manage', 'debt.payment.record'] as $right) {
+            $db->query('INSERT INTO membership_permission_grants VALUES (3,1,?,NULL)', [$right]);
+        }
+        $db->query("ALTER TABLE shops ADD COLUMN timezone_name DEFAULT 'Africa/Lagos'");
+        $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN id');
+        $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN finalized_at');
+        $db->query("ALTER TABLE reconciliation_sessions ADD COLUMN cutoff_at");
+        $db->query("INSERT INTO reconciliation_sessions (id,tenant_id,shop_id,scope,control_kind,status) VALUES (1,1,2,'CASH','OPENING','FINALIZED')");
+        foreach ([
+            'stock_positions' => 'product_id,expected_quantity,cost_basis_state,average_unit_cost,last_movement_id,version,updated_at',
+            'stock_movements' => 'public_id,product_id,stock_position_id,movement_type,quantity_delta,unit_cost_basis,quantity_before,
+                quantity_after,average_cost_before,average_cost_after,source_kind,sale_item_id,occurred_at,posted_at,created_by_user_id,correlation_id,created_at',
+            'sales' => 'public_id,kind,status,created_by_user_id,customer_id,occurred_at,device_local_offset_minutes,created_at,updated_at,
+                replacement_for_sale_id,reversal_of_sale_id,original_sale_id,subtotal_amount,total_amount,received_amount_snapshot,
+                credit_created_amount_snapshot,posted_at,posted_by_user_id,correlation_id',
+            'sale_items' => 'public_id,product_id,sale_id,original_sale_item_id,quantity,unit_selling_price,line_sales_amount,
+                line_number,line_cogs_amount,unit_cost_snapshot,created_at,updated_at',
+            'sale_payments' => 'public_id,sale_id,direction,channel,amount,occurred_at,posted_at,created_by_user_id,correlation_id,created_at',
+            'customers' => 'public_id,display_name,status,phone,notes,created_by_user_id,created_at,updated_at',
+            'receivables' => 'public_id,customer_id,sale_id,due_date,occurred_at,posted_at,original_amount,created_by_user_id,created_at',
+            'debt_payment_allocations' => 'receivable_id,debt_payment_id,amount,allocation_order,created_at',
+            'debt_payments' => 'public_id,customer_id,channel,amount,external_reference,occurred_at,posted_at,created_by_user_id,
+                reversal_of_debt_payment_id,correlation_id,created_at',
+        ] as $table => $columns) {
+            $db->query("DROP TABLE IF EXISTS $table");
+            $db->query("CREATE TABLE $table (id INTEGER PRIMARY KEY,tenant_id,shop_id,$columns)");
+        }
+        $product = Uuid::v4();
+        $db->query("UPDATE products SET public_id=?,unit_name='bag',current_selling_price='1000.00' WHERE id=2", [$product]);
+        $db->query("INSERT INTO stock_positions VALUES (1,1,2,2,'10.0000','VALID','500.000000',NULL,1,NULL)");
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($context, $proof, null);
+            $generation = $db->table('sync_generations')->get()->getRowArray()['generation_uuid'];
+            $make = fn ($n, $type, $payload, $deps = []) => ['protocol' => 1, 'version' => 1, 'operation_id' => Uuid::v4(),
+                'resource_id' => Uuid::v4(), 'device_id' => $this->device, 'provision_id' => $grant['id'], 'provision_version' => '1',
+                'generation' => $generation, 'client_sequence' => (string) $n, 'device_local_offset_minutes' => 60,
+                'client_occurred_at' => $grant['server_time'], 'depends_on' => $deps, 'type' => $type, 'payload' => $payload];
+            $send = fn ($cmd, $sale = null) => $service->run($context, $proof,
+                \App\Modules\Sync\Domain\OperationEnvelope::read(json_encode(['command' => $cmd, 'grant_evidence' => $grant['evidence']]
+                    + ($sale ? ['linked_sale' => $sale] : []))), false);
+            $buyer = $make(1, 'customer.credit_create', ['display_name' => 'Hauwa']);
+            $item = fn ($quantity) => ['public_id' => Uuid::v4(), 'line_number' => 1, 'product_public_id' => $product,
+                'quantity' => $quantity, 'observed_price' => '1000.00', 'observed_unit' => 'bag', 'unit_selling_price' => '1000.00'];
+            $sale = $make(2, 'sale.complete', ['items' => [$item('7.0000')], 'customer_public_id' => $buyer['resource_id'],
+                'cash_amount' => '1000.00', 'transfer_amount' => '1000.00'], [$buyer['operation_id']]);
+            $buyer['payload']['linked_sale_operation_id'] = $sale['operation_id'];
+            $this->rejects(fn () => $send($buyer), 422);
+            self::assertSame('ACCEPTED', $send($buyer, $sale)['state']);
+            $changed = $sale;
+            $changed['payload']['cash_amount'] = '0.00';
+            $this->rejects(fn () => $send($buyer, $changed), 409);
+            $posted = $send($sale);
+            self::assertSame('ACCEPTED', $posted['state'], $posted['code']);
+            self::assertSame($posted, $send($sale));
+            self::assertSame($posted['receivable_public_id'], $db->table('receivables')->get()->getRowArray()['public_id']);
+            self::assertSame('3500.00', $db->table('sale_items')->get()->getRowArray()['line_cogs_amount']);
+            self::assertSame(2, $db->table('sale_payments')->countAllResults());
+            $payment = fn ($n, $amount) => $make($n, 'debt.collect', ['customer_public_id' => $buyer['resource_id'],
+                'channel' => 'CASH', 'amount' => $amount, 'allocation_mode' => 'OLDEST_FIRST', 'allocations' => [],
+                'reviewed_bills' => [['sale_operation_id' => $sale['operation_id'], 'outstanding_amount' => '5000.00',
+                    'due_date' => null, 'adjustment_delta' => '0.00', 'collected_amount' => '0.00', 'applied_amount' => $amount]]],
+                [$sale['operation_id']]);
+            $part = $payment(3, '2000.00');
+            self::assertSame('ACCEPTED', $send($part)['state']);
+            self::assertSame('ACCEPTED', $send($part)['state']);
+            self::assertSame('DEBT_REVIEW_STALE', $send($payment(4, '2000.00'))['code']);
+            self::assertSame('DEBT_AMOUNT_EXCEEDS_BALANCE', $send($payment(5, '5000.00'))['code']);
+            self::assertSame(1, $db->table('debt_payments')->countAllResults());
+            $cash = fn ($n) => $make($n, 'sale.complete', ['items' => [$item('6.0000')], 'cash_amount' => '6000.00', 'transfer_amount' => '0.00']);
+            self::assertSame('ACCEPTED', $send($cash(6))['state']);
+            self::assertSame('-3.0000', $db->table('stock_positions')->get()->getRowArray()['expected_quantity']);
+            $db->query("UPDATE products SET current_selling_price='1200.00' WHERE id=2");
+            self::assertSame('SALE_PRICE_PERMISSION_REQUIRED', $send($cash(7))['code']);
+            $db->query("UPDATE products SET status='INACTIVE' WHERE id=2");
+            self::assertSame('PRODUCT_INACTIVE', $send($cash(8))['code']);
+            self::assertSame(2, $db->table('sales')->countAllResults());
+            self::assertSame(2, $db->table('stock_movements')->countAllResults());
+            $db->query("UPDATE products SET status='ACTIVE',current_selling_price='1000.00',unit_name='carton' WHERE id=2");
+            self::assertSame('PRODUCT_UNIT_CHANGED', $send($cash(9))['code']);
+            $db->query("UPDATE products SET unit_name='bag',current_selling_price='1200.00' WHERE id=2");
+            $db->query("INSERT INTO membership_permission_grants VALUES (3,1,'sale.price_override',NULL)");
+            self::assertSame('SALE_PRICE_PERMISSION_REQUIRED', $send($cash(10))['code']);
+            $renewed = $trust->issue($context, $proof, $grant['id']);
+            $override = ['provision_version' => $renewed['version'], 'client_occurred_at' => $renewed['server_time']] + $cash(11);
+            $msg = \App\Modules\Sync\Domain\OperationEnvelope::read(json_encode(['command' => $override,
+                'grant_evidence' => $renewed['evidence']]));
+            self::assertSame('ACCEPTED', $service->run($context, $proof, $msg, false)['state']);
+            self::assertSame('6000.00', $db->table('sales')->where('public_id', $override['resource_id'])->get()->getRowArray()['total_amount']);
+
+            foreach ([12 => '', 14 => 'Sani'] as $seq => $name) {
+                $customer = $make($seq, 'customer.credit_create', ['display_name' => $name]);
+                $credit = $make($seq + 1, 'sale.complete', ['items' => [$item('5.0000')],
+                    'customer_public_id' => $customer['resource_id'], 'cash_amount' => '0.00', 'transfer_amount' => '0.00'],
+                    [$customer['operation_id']]);
+                $customer['payload']['linked_sale_operation_id'] = $credit['operation_id'];
+                self::assertSame($name ? 'ACCEPTED' : 'REJECTED', $send($customer, $credit)['state']);
+                self::assertSame($name ? 'SALE_PRICE_PERMISSION_REQUIRED' : 'DEPENDENCY_FAILED', $send($credit)['code']);
+            }
+            self::assertSame(2, $db->table('customers')->countAllResults());
+            self::assertSame(3, $db->table('sales')->countAllResults());
+            self::assertSame(1, $db->table('receivables')->countAllResults());
+            self::assertSame(5, $db->table('sync_changes')->where('caused_by_operation_id', $sale['operation_id'])->countAllResults());
+            self::assertSame(1, $db->table('audit_events')->where(['action_code' => 'sale.posted',
+                'resource_public_id' => $sale['resource_id']])->countAllResults());
+            $db->query("UPDATE products SET current_selling_price='1000.00' WHERE id=2");
+            $last = $make(16, 'sale.complete', ['items' => [$item('5.0000')], 'customer_public_id' => $customer['resource_id'],
+                'cash_amount' => '0.00', 'transfer_amount' => '0.00']);
+            $bill = $send($last)['receivable_public_id'];
+            foreach ([17, 18] as $n) {
+                $collection = $payment($n, '5000.00');
+                $collection['depends_on'] = [];
+                $collection['payload']['customer_public_id'] = $customer['resource_id'];
+                unset($collection['payload']['reviewed_bills'][0]['sale_operation_id']);
+                $collection['payload']['reviewed_bills'][0]['receivable_public_id'] = $bill;
+                self::assertSame($n === 17 ? 'POSTED' : 'DEBT_AMOUNT_EXCEEDS_BALANCE', $send($collection)['code']);
+            }
+            self::assertSame(2, $db->table('debt_payment_allocations')->countAllResults());
+        } finally {
+            $config->key = $original;
+        }
+    }
+
+    public function testExpenseExchange(): void
+    {
+        [$db, $context, $proof, $trust, $service] = $this->exchangeFixture();
         $config = config('Encryption');
         $original = $config->key;
         try {
@@ -278,7 +426,7 @@ final class PlatformAccessTest extends CIUnitTestCase
                 'client_occurred_at' => $grant['server_time'], 'depends_on' => [], 'type' => 'money.expense',
                 'payload' => ['description' => 'Delivery', 'channel' => 'TRANSFER', 'amount' => '12.50']];
             $raw = fn ($command) => json_encode(['command' => $command, 'grant_evidence' => $grant['evidence']]);
-            $parse = fn ($json) => \App\Modules\Sync\Domain\ExpenseEnvelope::read($json);
+            $parse = fn ($json) => \App\Modules\Sync\Domain\OperationEnvelope::read($json);
             $send = fn ($cmd, $lookup = false) => $service->run($context, $proof, $parse($raw($cmd)), $lookup);
             $one = $make(1);
             $this->rejects(fn () => $send(['version' => 2] + $one), 422);
@@ -336,6 +484,7 @@ final class PlatformAccessTest extends CIUnitTestCase
             $db->query("UPDATE subscriptions SET ends_at='2099-01-01'");
             $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN id INTEGER');
             $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN finalized_at');
+        $db->query("ALTER TABLE reconciliation_sessions ADD COLUMN cutoff_at");
             $cash = $make(5);
             $cash['payload']['channel'] = 'CASH';
             self::assertSame('OPENING_CASH_REQUIRED', $send($cash)['code']);
