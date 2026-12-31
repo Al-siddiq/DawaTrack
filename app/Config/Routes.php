@@ -105,6 +105,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->post('shop/sync/(count-plan|count-hold|count-sheet|count-upload)', 'Api\DeviceController::counting/$1', ['filter' => 'authenticated']);
     $routes->get('shop/sync/exceptions', 'Api\DeviceController::exceptions', ['filter' => 'authenticated']);
     $routes->post('shop/sync/resolve', 'Api\DeviceController::resolve', ['filter' => 'authenticated']);
+    $routes->post('shop/sync/check-work', 'Api\DeviceController::checkWork', ['filter' => 'authenticated']);
     $routes->post('shop/sync/progress', 'Api\DeviceController::progress', ['filter' => 'authenticated']);
     $routes->post('shop/sync/(push|outcome)', 'Api\DeviceController::exchange/$1', ['filter' => 'authenticated']);
     $routes->post('shop/sync/(bootstrap|pull|acknowledge)', 'Api\DeviceController::download/$1', ['filter' => 'authenticated']);

@@ -21,9 +21,11 @@ globalThis.location = { origin:'https://test.example' };
 globalThis.window = globalThis;
 globalThis.Dexie = class {
     static waitFor(value) { return value; }
-    version() { return { stores() {} }; }
+    version() { return { stores() { return { upgrade() {} }; } }; }
+    on() {}
     transaction(...args) { return args.at(-1)(); }
     profiles = { get:async () => ({ marker:'test', server:now, anchor:now, last:now }), update:async () => {} };
+    recovery = { where:() => ({ equals:() => ({ count:async () => 0 }) }) };
     countHolds = { get:async () => hold };
     countSheets = {
         get:async ([,key]) => records.get(key),

@@ -136,6 +136,18 @@ final class DeviceController extends CommercialController
         });
     }
 
+    public function checkWork()
+    {
+        return $this->execute(function ($context) {
+            $check = new \App\Modules\Sync\Application\RecoveryCheck(db_connect(), $this->access(),
+                $this->trust(), Services::changeSequenceService());
+            return $this->ok($check->run($context, $this->proof(), $this->input()) + [
+                'trading' => $this->tradingPilot(), 'movements' => $this->movementPilot(),
+                'expense' => $this->expensePilot() || $this->movementPilot(),
+            ]);
+        });
+    }
+
     public function progress()
     {
         return $this->execute(fn ($context) => $this->ok($this->reviews()->report($context, $this->proof(), $this->input())));
@@ -207,6 +219,8 @@ final class DeviceController extends CommercialController
         return $this->execute(function ($context) {
             $status = $this->trust()->status($context, $this->proof());
             $device = $this->query()->authenticated($context,$this->proof());
+            $status['generation'] = db_connect()->table('sync_generations')->where('status', 'ACTIVE')
+                ->get()->getRowArray()['generation_uuid'] ?? null;
             $status['device'] = $device['public_id'] ?? null;
             $active = db_connect()->table('reconciliation_sessions')->select('public_id,status')->where([
                 'tenant_id'=>$context->tenantId,'shop_id'=>$context->shopId,'control_kind'=>'STANDARD',

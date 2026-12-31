@@ -43,7 +43,8 @@ export function countBook(session, current) {
     const { id: profile, device } = grant;
     const store = db();
     function run(write, task) {
-        return store.transaction('rw', store.profiles, store.countHolds, store.countSheets, async () => {
+        return store.transaction('rw', store.profiles, store.countHolds, store.countSheets, store.recovery, async () => {
+            check(!await store.recovery.where('device').equals(device).count());
             check(current() && grant.rights.permissions.includes('reconciliation.count'));
             const held = await store.countHolds.get(device);
             const expired = await readOnly(grant);
@@ -69,6 +70,8 @@ export function countBook(session, current) {
             const sheets = [];
             for (const row of await store.countSheets.where('profile').equals(profile).toArray()) {
                 const sheet = await decode(row);
+                const identity = await store.profiles.get(profile);
+                if (identity.generation && sheet.generation !== identity.generation) continue;
                 if (cycle && (cycle !== sheet.cycle || counting && !counting.includes(sheet.tag))) continue;
                 sheets.push({ ...sheet, writable: writable && !sheet.sent && !sheet.closed && sheet.marker === grant.marker });
             }

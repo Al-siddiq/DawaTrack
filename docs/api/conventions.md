@@ -121,3 +121,7 @@ Authenticated Shop POST routes under /api/v1/shop/sync/ use the existing CSRF, t
 - count-hold takes provision_id, marker and action. Probe before pause or release. Echo generation and version, plus cursor, sequence and zero pending for pause.
 - count-plan takes scope and id. Send the returned proof and an exclude object mapping unavailable device UUIDs to reasons with the existing start request. The later per-device challenge remains separate.
 - count-sheet takes id, scope, provision_id and marker. count-upload also takes revision and values keyed by cash or product UUID. Use decimal strings. Reload after an uncertain response. [Verification](../Phase-10/WP10_Verification.md)
+
+## Phase 10 WP11 recovery
+
+Authenticated, CSRF-protected POST `/api/v1/shop/sync/check-work` shares the download rate limit. Supply provision_id and marker. Optional records is a list of up to 50 objects with id and hash, the lowercase SHA-256 hex digest of the canonical v1 command. Never send a command body to this route. The response includes supported app, schema, protocol and command versions, pilot availability, device, generation, minimum grant version, last sequence, continuity and ordered results. REVIEW discloses only the submitted ID and state. No posting, receipt creation or cursor movement occurs. GET status also includes generation. See [WP11](../Phase-10/WP11_Contract.md).

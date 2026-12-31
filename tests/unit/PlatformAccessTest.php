@@ -759,6 +759,71 @@ final class PlatformAccessTest extends CIUnitTestCase
         }
     }
 
+    public function testRestoreEvidence(): void
+    {
+        [$db, $context, $proof, $trust, $service, $audit, $changes] = $this->exchangeFixture();
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($context, $proof, null);
+            $generation = $db->table('sync_generations')->get()->getRowArray()['generation_uuid'];
+            $make = fn ($n) => ['protocol' => 1, 'version' => 1, 'operation_id' => Uuid::v4(), 'resource_id' => Uuid::v4(),
+                'device_id' => $this->device, 'provision_id' => $grant['id'], 'provision_version' => '1',
+                'generation' => $generation, 'client_sequence' => (string) $n, 'device_local_offset_minutes' => 60,
+                'client_occurred_at' => $grant['server_time'], 'depends_on' => [], 'type' => 'money.expense',
+                'payload' => ['description' => 'Delivery', 'channel' => 'TRANSFER', 'amount' => '12.50']];
+            $raw = fn ($command) => json_encode(['command' => $command, 'grant_evidence' => $grant['evidence']]);
+            $parse = fn ($json) => \App\Modules\Sync\Domain\OperationEnvelope::read($json);
+            $send = fn ($cmd, $lookup = false) => $service->run($context, $proof, $parse($raw($cmd)), $lookup);
+            $one = $make(1);
+            self::assertSame('ACCEPTED', $send($one)['state']);
+            $check = new \App\Modules\Sync\Application\RecoveryCheck($db, new CommercialAccess($db, $audit), $trust, $changes);
+            $item = (object) ['id' => $one['operation_id'], 'hash' => bin2hex($parse($raw($one))->hash)];
+            $scope = ['provision_id' => $grant['id'], 'marker' => $grant['marker']];
+            $compare = fn () => $check->run($context, $proof, $scope + ['records' => [$item]]);
+            self::assertSame('ACCEPTED', $compare()['results'][0]['state']);
+            $this->rejects(fn () => $check->run($context, $proof, ['marker'=>'other'] + $scope), 409);
+            $this->rejects(fn () => $check->run($context, $proof, $scope + ['records'=>array_fill(0,51,$item)]), 422);
+            $next = Uuid::v4();
+            $db->query("UPDATE sync_generations SET status='RETIRED'");
+            $db->query("INSERT INTO sync_generations VALUES (2,?,'ACTIVE','start')", [$next]);
+            $match = $compare();
+            self::assertSame($next, $match['generation']);
+            self::assertTrue($match['continuous']);
+            self::assertSame('1', $match['last']);
+            self::assertSame('ACCEPTED', $match['results'][0]['state']);
+            $download = new \App\Modules\Sync\Application\ShopDownload($db, new CommercialAccess($db, $audit), $trust, $changes);
+            $page = $download->run($context, $proof, 'bootstrap', $scope + ['token' => null]);
+            for ($i = 0; !$page['complete'] && $i < 10; $i++) {
+                $page = $download->run($context, $proof, 'pull', $scope + ['token' => $page['token']]);
+            }
+            self::assertTrue($page['complete']);
+            self::assertSame('1', $page['lastSequence']);
+            self::assertSame(1, (int) $db->table('device_sync_cursors')->where('sync_generation_id', 2)
+                ->get()->getRowArray()['last_pushed_client_sequence']);
+            $item->hash = str_repeat('0', 64);
+            self::assertSame('REVIEW', $compare()['results'][0]['state']);
+            $item->hash = bin2hex($parse($raw($one))->hash);
+            $db->query('UPDATE sync_receipts SET actor_user_id=999');
+            self::assertSame('REVIEW', $compare()['results'][0]['state']);
+            $db->query('UPDATE sync_receipts SET actor_user_id=?', [$context->userId]);
+            $db->query('UPDATE financial_movements SET shop_id=999');
+            self::assertSame('REVIEW', $compare()['results'][0]['state']);
+            $db->query('UPDATE financial_movements SET shop_id=?', [$context->shopId]);
+            $db->query('UPDATE sync_receipts SET client_sequence=2');
+            self::assertFalse($compare()['continuous']);
+            $db->query('DELETE FROM sync_receipts');
+            self::assertFalse($compare()['continuous']);
+            self::assertSame('REVIEW', $compare()['results'][0]['state']);
+            self::assertSame(1, $db->table('financial_movements')->countAllResults());
+            self::assertSame(0, $db->table('sync_receipts')->countAllResults());
+        } finally {
+            $config->key = $original;
+            \Config\Services::resetSingle('encrypter');
+        }
+    }
+
     public function testExpenseExchange(): void
     {
         [$db, $context, $proof, $trust, $service] = $this->exchangeFixture();

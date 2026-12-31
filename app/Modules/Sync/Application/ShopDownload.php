@@ -140,7 +140,16 @@ final class ShopDownload
                 $page['complete'] = $state['delivery'] = true;
                 $page['cursor'] = $high;
                 $page['asOf'] = str_replace(' ', 'T', $now) . 'Z';
-                $page['lastSequence'] = (string) ($progress['last_pushed_client_sequence'] ?? 0);
+                $last = (string) ($progress['last_pushed_client_sequence'] ?? 0);
+                if (!$progress && $this->db->tableExists('sync_receipts')) {
+                    $history = RecoveryCheck::history($this->db, (int) $device['id']);
+                    if (!$history['continuous']) {
+                        throw new ApiException('SEQUENCE_GAP', 'An earlier record needs checking. Keep your saved records.', 409);
+                    }
+                    $last = $history['last'];
+                    $key['last_pushed_client_sequence'] = $last;
+                }
+                $page['lastSequence'] = $last;
                 $fields = ['last_delivered_sequence' => $high, 'last_pull_at' => $now, 'updated_at' => $now];
                 if ($progress) {
                     $this->db->table('device_sync_cursors')->where($key)->update($fields);

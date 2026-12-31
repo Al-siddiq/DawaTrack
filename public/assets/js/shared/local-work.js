@@ -42,16 +42,135 @@ export function localWork(session, current) {
     }
 
     const transaction = (tables, writing, work) => run(tables, writing, work, false);
-    const exchange = (tables, writing, work) => run(tables, writing, work, true);
-    async function run(tables, writing, work, transport) {
+    const exchange = (tables, writing, work, checking) => run(tables, writing, work, true, checking);
+    const recoveryMessage = 'Keep your records. Sign in online and choose Check saved work.';
+    let recovery;
+    async function verifyUpgrade() {
+        if (!(await store.profiles.get(profile))?.verifyUpgrade) return;
+        await store.transaction('rw', store.profiles, store.outbox, store.drafts, store.deliveries, store.grants, async () => {
+            for (const draft of await store.drafts.where('profile').equals(profile).toArray()) {
+                const data = await unpack(draft, 'draft', draft.id, draft.revision);
+                requireFact(data.items.length > 0 && (!draft.slip || data.items.length === draft.slip.operations.length));
+            }
+            for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
+                const cmd = await unpack(row, 'command', row.id, row.sequence);
+                requireFact(uuidV4(row.id) && cmd.operation_id === row.id && cmd.client_sequence === row.sequence &&
+                    row.device === device && cmd.device_id === device && cmd.provision_id === profile &&
+                    cmd.protocol === 1 && cmd.version === 1 && supported(cmd.type) &&
+                    await store.grants.get([profile, cmd.provision_version]));
+                for (const id of cmd.depends_on) {
+                    const parent = await store.outbox.get(id);
+                    requireFact(parent?.profile === profile && parent.device === device && BigInt(parent.sequence) < BigInt(row.sequence));
+                }
+                const saved = await store.deliveries.get(row.id);
+                if (saved?.terminal) requireFact((await unpack(saved, 'receipt', row.id)).operation_id === row.id);
+            }
+            await store.profiles.update(profile, { verifyUpgrade:false });
+        });
+    }
+
+    async function pause(target) {
+        await store.transaction('rw', store.recovery, store.profiles, store.coverage, async () => {
+            for (const row of await store.profiles.toArray()) {
+                if (row.id === profile || (row.device === device && row.generation !== target && await store.coverage.get(row.id))) {
+                    await store.recovery.put({ profile:row.id, device, target });
+                }
+            }
+        });
+    }
+
+    // Canonical fixed ASCII keys, string decimals and small integers, as in OperationEnvelope.
+    async function fingerprint(command) {
+        const sorted = item => Array.isArray(item) ? item.map(sorted) : item && typeof item === 'object'
+            ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sorted(item[key])])) : item;
+        const bytes = encoder.encode(JSON.stringify(sorted(command)));
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function negotiate(post, manualRecovery = false) {
         active();
+        const scope = { provision_id:profile, marker:grant.marker };
+        const caps = await post('check-work', scope);
+        if (caps.device !== device || !uuidV4(caps.generation) || !caps.app?.includes(11) ||
+            !caps.schema?.includes(6) || !caps.protocol?.includes(1) || !caps.commands?.includes(1)) {
+            throw Error('Update the shop app before sending. Keep your saved records.');
+        }
+        requireFact(/^(0|[1-9]\d*)$/.test(caps.last) && /^[1-9]\d*$/.test(caps.minimum));
+        const target = caps.generation;
+        const check = await exchange([store.counters, store.outbox, store.deliveries], false, async base => {
+            const last = (await store.counters.get(device))?.last ?? '0';
+            const rows = await store.outbox.where('[device+sequence]').between(
+                [device,Dexie.minKey], [device,Dexie.maxKey]).toArray();
+            const states = await store.deliveries.bulkGet(rows.map(row => row.id));
+            let revoked = false;
+            for (const [i, row] of rows.entries()) {
+                if (row.profile !== profile || states[i]?.terminal) continue;
+                const command = await unpack(row, 'command', row.id, row.sequence);
+                if (BigInt(command.provision_version) < BigInt(caps.minimum)) {
+                    revoked = true;
+                    break;
+                }
+            }
+            const mismatch = revoked || !caps.continuous || BigInt(last) < BigInt(caps.last) ||
+                BigInt(last) - BigInt(caps.last) > BigInt(rows.length) ||
+                rows.some((row,i) => states[i]?.terminal && BigInt(row.sequence) > BigInt(caps.last));
+            return { last, mismatch, generation:base?.generation, held:await store.recovery.get(profile) };
+        }, true);
+        if (!check.held && !check.mismatch && (!check.generation || check.generation === target)) {
+            if (manualRecovery) throw Error('No recovery check is needed. Use Download or refresh records.');
+            return caps;
+        }
+        await pause(target);
+        if (!manualRecovery) throw Error(recoveryMessage);
+        const rows = await exchange([store.outbox, store.leaders, store.downloads, store.pages], true, async base => {
+            if ((await store.leaders.get(device))?.until > Date.now()) throw Error('Wait a minute and check again.');
+            await clearStage();
+            if (base) await store.coverage.put({ profile, box:await pack({ ...base, suspended:true }, 'coverage') });
+            const list = [];
+            for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
+                list.push(await unpack(row, 'command', row.id, row.sequence));
+            }
+            return list;
+        }, true);
+        const matches = new Map(), unknown = [];
+        for (let i = 0; i < rows.length; i += 50) {
+            const batch = rows.slice(i, i+50);
+            const records = await Promise.all(batch.map(async cmd => ({ id:cmd.operation_id, hash:await fingerprint(cmd) })));
+            const reply = await post('check-work', { ...scope, records });
+            requireFact(reply.device === device && reply.generation === target && reply.last === caps.last &&
+                reply.continuous === caps.continuous && reply.results.length === batch.length);
+            batch.forEach((cmd,j) => {
+                const result = reply.results[j];
+                requireFact(result.operation_id === cmd.operation_id);
+                if (result.sequence !== cmd.client_sequence || !['ACCEPTED','REJECTED','NEEDS_ATTENTION'].includes(result.state) ||
+                    (result.state === 'ACCEPTED' && result.resource_id !== cmd.resource_id)) unknown.push(cmd.operation_id);
+                else matches.set(cmd.operation_id, result);
+            });
+        }
+        if (!caps.continuous) {
+            throw Error('The owner must check these records. Do not enter them again. ' +
+                (unknown.length ? unknown.join(', ') : 'The record numbers do not match.'));
+        }
+        recovery = { target, matches, last:caps.last, unknown };
+    }
+
+    async function run(tables, writing, work, transport, checking = false) {
+        active();
+        await verifyUpgrade();
         if (writing) {
             // Keep a clock rollback recorded even when the business transaction aborts.
             if (await readOnly(grant)) throw Error('Connect to check your access before saving.');
             await capacity();
         }
         try {
-            return await store.transaction('rw', [store.profiles, store.coverage, store.countHolds, ...tables], async () => {
+            return await store.transaction('rw', [store.profiles, store.coverage, store.countHolds, store.recovery, ...tables], async () => {
+                if (!checking && await store.recovery.where('device').equals(device).count()) {
+                    const held = await store.recovery.get(profile);
+                    if (!transport || !recovery || held?.target !== recovery.target) {
+                        throw Error(held ? recoveryMessage : 'Ask the other people on this phone to check saved work first.');
+                    }
+                }
                 if (!transport && await store.countHolds.get(device)) {
                     throw Error('Shop records are paused on this phone. Check the count online.');
                 }
@@ -98,7 +217,7 @@ export function localWork(session, current) {
         const excluded = input.excluded ?? [];
         requireFact(Array.isArray(excluded) && excluded.every(uuidV4));
         const { generation, marker, cursor, asOf, stock, cash, covered } = input;
-        if (previous) {
+        if (previous && !recovery) {
             requireFact(previous.generation === generation && BigInt(previous.cursor) <= BigInt(cursor));
         }
         const counter = await store.counters.get(device);
@@ -119,7 +238,12 @@ export function localWork(session, current) {
             }
         }
         if (input.token) {
-            meta.decisions = previous?.decisions ?? {};
+            meta.decisions = recovery ? {} : previous?.decisions ?? {};
+            if (recovery) {
+                for (const [id, result] of recovery.matches) {
+                    if (result.decision) meta.decisions[id] = result.decision;
+                }
+            }
             meta.reviews = input.reviews === true;
             meta.trading = input.trading === true;
             meta.movements = input.movements === true;
@@ -178,7 +302,7 @@ export function localWork(session, current) {
     }
 
     async function applyDownload(request, page) {
-        return exchange([store.downloads, store.pages, store.deliveries, store.base, store.outbox, store.overlay, store.counters],
+        const unknown = await exchange([store.downloads, store.pages, store.deliveries, store.base, store.outbox, store.overlay, store.counters],
             true, async base => {
                 const previous = await progress(base);
                 requireFact(request.action === previous.action && request.token === previous.token);
@@ -189,6 +313,10 @@ export function localWork(session, current) {
                 }
                 if (request.action === 'acknowledge') {
                     requireFact(page.acknowledged === base.cursor);
+                    if (recovery) {
+                        requireFact(base.generation === recovery.target);
+                        await store.recovery.delete(profile);
+                    }
                     await store.profiles.update(profile,{ pendingAck:false });
                     await store.coverage.put({ profile, box: await pack({ ...base, ack: false }, 'coverage') });
                     return;
@@ -197,7 +325,9 @@ export function localWork(session, current) {
                     uuidV4(page.generation) && typeof page.token === 'string' && page.token.length > 0 &&
                     typeof page.complete === 'boolean' && Array.isArray(page.rows) && page.rows.length <= 50 &&
                     typeof page.cash === 'boolean' && typeof page.stock === 'boolean');
-                if (base && base.generation !== page.generation) throw Error('Check saved work online before downloading again.');
+                if (recovery ? recovery.target !== page.generation : base && base.generation !== page.generation) {
+                    return { changed:page.generation };
+                }
                 if (request.action === 'bootstrap') await clearStage();
                 const { groups, full = false } = previous;
                 if (!page.complete) {
@@ -229,15 +359,36 @@ export function localWork(session, current) {
                     ready(base);
                     requireFact(base.stock === page.stock && base.cash === page.cash);
                 }
-                const effects = await correlations(page);
+                if (recovery) {
+                    if (recovery.unknown.length || ((await store.counters.get(device))?.last ?? '0') !== recovery.last) {
+                        // Keep staged pages and the prior encrypted base. Never install an ambiguous projection.
+                        return recovery.unknown.join(', ') || 'The record numbers do not match.';
+                    }
+                    requireFact(full && recovery.last === page.lastSequence);
+                    for (const [id, result] of recovery.matches) {
+                        const prior = await store.deliveries.get(id);
+                        if (prior?.terminal) {
+                            const original = await unpack(prior, 'receipt', id);
+                            requireFact(original.state === result.state && original.resource_id === result.resource_id);
+                        } else {
+                            await store.deliveries.put({ id, terminal:true, box:await pack(result, 'receipt', id) });
+                        }
+                    }
+                }
+                const effects = await correlations(page, base);
                 requireFact(typeof page.view === 'string' && page.view.length === 64);
                 if ((page.stock || page.cash) && !await store.countHolds.get(device)) {
                     await store.countHolds.put({ device, nonce: uuid(), cycle: uuid() });
                 }
-                await store.profiles.update(profile, { device, pendingAck:true, view: page.view, reviews: page.reviews === true, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
+                await store.profiles.update(profile, { device, generation:page.generation, pendingAck:true, view: page.view, reviews: page.reviews === true, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
                 await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
+        if (unknown?.changed) {
+            await pause(unknown.changed);
+            throw Error(recoveryMessage);
+        }
+        if (unknown) throw Error('The owner must check these records. Do not enter them again. ' + unknown);
     }
 
     // Decrypt one page at a time. Only per-customer debt totals span bill pages.
@@ -448,7 +599,8 @@ export function localWork(session, current) {
     const movementTypes = ['intake.receive', 'stock.remove', 'money.expense', 'money.withdraw', 'money.introduce'];
     const supported = type => [...movementTypes, 'sale.complete', 'customer.credit_create', 'debt.collect'].includes(type);
     const dispatchTables = [store.outbox, store.leaders, store.deliveries, store.grants];
-    async function claim(owner, manual) {
+    async function claim(owner, manual, caps) {
+        if (recovery) throw Error(recoveryMessage);
         return exchange(dispatchTables, false, async base => {
             const now = Date.now();
             const lease = await store.leaders.get(device);
@@ -466,6 +618,11 @@ export function localWork(session, current) {
                 const command = await unpack(row, 'command', row.id, row.sequence);
                 requireFact(command.operation_id === row.id && command.device_id === device &&
                     command.generation === base.generation && command.provision_id === profile);
+                if (caps) {
+                    const enabled = command.type === 'money.expense' ? caps.expense :
+                        movementTypes.includes(command.type) ? caps.movements : caps.trading;
+                    if (caps.generation !== command.generation || !enabled) return { stop:'unsupported' };
+                }
                 if (!supported(command.type) || command.version !== 1 || command.protocol !== 1) {
                     return { stop: 'unsupported' };
                 }
@@ -666,18 +823,19 @@ export function localWork(session, current) {
         });
     }
 
-    async function correlations(page) {
+    async function correlations(page, base) {
         const covered = [], excluded = [];
         for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
             const delivery = await store.deliveries.get(row.id);
             if (!delivery?.terminal) throw Error('Check your unsent records before refreshing.');
             const command = await unpack(row, 'command', row.id, row.sequence);
             const result = await unpack(delivery, 'receipt', row.id);
-            requireFact(result.operation_id === row.id && command.generation === page.generation &&
+            requireFact(result.operation_id === row.id && (command.generation === page.generation ||
+                recovery?.matches.has(row.id) || base?.covered.includes(row.id) || base?.excluded.includes(row.id)) &&
                 supported(command.type));
             if (result.state === 'ACCEPTED') {
                 requireFact(result.resource_id === command.resource_id);
-                if (BigInt(result.change_sequence) > BigInt(page.cursor)) {
+                if (command.generation === page.generation && BigInt(result.change_sequence) > BigInt(page.cursor)) {
                     throw Error('A newer record was saved. Refresh your records again.');
                 }
                 covered.push(row.id);
@@ -740,7 +898,7 @@ export function localWork(session, current) {
     }
 
     return {
-        pauseForCount, claim, finish, activity, reportProgress, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        pause, negotiate, pauseForCount, claim, finish, activity, reportProgress, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }
