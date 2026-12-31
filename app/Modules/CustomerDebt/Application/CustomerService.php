@@ -54,36 +54,52 @@ final class CustomerService
                     }
                     return $id;
                 }
-                $now = UtcTimestamp::now();
-                $this->database->table("customers")->insert(
-                    $data + [
-                        "public_id" => $id,
-                        "tenant_id" => $context->tenantId,
-                        "status" => "ACTIVE",
-                        "created_by_user_id" => $context->userId,
-                        "created_at" => $now,
-                        "updated_at" => $now,
-                    ],
-                );
-                $this->record(
-                    $context,
-                    $id,
-                    "customer.created",
-                    "Customer created.",
-                    ["fields" => array_keys($data)],
-                );
-                $this->changes->publish([
-                    new ChangeCommand(
-                        $context->tenantId,
-                        null,
-                        "customer",
-                        $id,
-                    ),
-                ]);
+                $this->insertCustomer($context, $id, $data);
                 return $id;
             },
         );
     }
+    public function submit(ShopContext $context, array $command, int $device): \App\Modules\Sync\Domain\PublishedChange
+    {
+        if ($this->database->transDepth !== 1) throw new \LogicException('A receipt transaction is required.');
+        $id = $command['resource_id'];
+        if ($this->database->table('customers')->where('public_id', $id)->countAllResults()) {
+            throw new ApiException('CUSTOMER_ID_CONFLICT', 'Check the existing customer.', 409);
+        }
+        return $this->insertCustomer($context, $id, $this->values($context, $command['payload']), $device, $command['operation_id']);
+    }
+
+    private function insertCustomer(ShopContext $context, string $id, array $data, ?int $device = null,
+        ?string $operation = null): \App\Modules\Sync\Domain\PublishedChange
+    {
+        $now = UtcTimestamp::now();
+        $this->database->table("customers")->insert(
+            $data + [
+                "public_id" => $id,
+                "tenant_id" => $context->tenantId,
+                "status" => "ACTIVE",
+                "created_by_user_id" => $context->userId,
+                "created_at" => $now,
+                "updated_at" => $now,
+            ],
+        );
+        $this->record(
+            $context,
+            $id,
+            "customer.created",
+            "Customer created.",
+            ["fields" => array_keys($data)], $device, $operation,
+        );
+        return $this->changes->publish([
+            new ChangeCommand(
+                $context->tenantId,
+                null,
+                "customer",
+                $id, operationId: $operation,
+            ),
+        ])[0];
+    }
+
     public function update(ShopContext $context, string $id, array $input): void
     {
         DraftInput::only($input, [
@@ -247,22 +263,23 @@ final class CustomerService
         string $id,
         string $action,
         string $reason,
-        array $metadata = [],
+        array $metadata = [], ?int $device = null, ?string $operation = null,
     ): void {
         $this->audit->append(
             new AuditAppendCommand(
-                AuditActor::tenantUser(
+                $device === null ? AuditActor::tenantUser(
                     $context->userId,
                     $context->membershipId,
                     $context->tenantId,
                     $context->shopId,
-                ),
+                ) : AuditActor::tenantDevice($context->userId, $context->membershipId, $context->tenantId, $context->shopId, $device),
                 $action,
                 AuditCategory::DEBT,
                 "customer",
                 $id,
                 $reason,
                 $metadata,
+                occurrence: $operation ? \App\Modules\Audit\Domain\AuditOccurrence::supplied(UtcTimestamp::now(), $operation) : null,
             ),
         );
     }

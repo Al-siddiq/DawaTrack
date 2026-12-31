@@ -114,6 +114,7 @@ export function localWork(session, current) {
             }
         }
         if (input.token) {
+            meta.trading = input.trading === true;
             meta.token = input.token;
             meta.ack = true;
             await store.base.add({ profile, kind: 'branding', id: profile,
@@ -221,7 +222,7 @@ export function localWork(session, current) {
                 }
                 const effects = await correlations(page);
                 requireFact(typeof page.view === 'string' && page.view.length === 64);
-                await store.profiles.update(profile, { view: page.view, refreshRequired: false });
+                await store.profiles.update(profile, { view: page.view, trading: page.trading === true, refreshRequired: false });
                 await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
@@ -263,7 +264,7 @@ export function localWork(session, current) {
                 kinds.push('customer');
                 if (has('debt.view')) kinds.push('bill');
             }
-            return { kinds, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
+            return { kinds, trading: base.trading, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
                 asOf: base.asOf, pendingAck: base.ack };
         });
     }
@@ -333,7 +334,7 @@ export function localWork(session, current) {
     }
 
     async function confirm({ id, revision }) {
-        const result = await transaction([store.drafts, store.counters, store.outbox, store.overlay, store.grants], true, async base => {
+        const result = await transaction([store.drafts, store.counters, store.outbox, store.overlay, store.grants, store.base], true, async base => {
             ready(base);
             const draft = await store.drafts.get([profile, id]);
             requireFact(draft && draft.revision === revision);
@@ -366,8 +367,19 @@ export function localWork(session, current) {
                     payload.items.forEach((line, index) => { line.line_number = index + 1; });
                 }
                 if (entry.type === 'debt.collect') {
-                    for (const bill of payload.reviewed_bills) if (bill.sale_operation_id) deps.add(bill.sale_operation_id);
+                    for (const bill of payload.reviewed_bills) {
+                        if (bill.sale_operation_id) deps.add(bill.sale_operation_id);
+                        if (!base.trading) continue;
+                        // A second tab may have taken a payment after this preview.
+                        const ref = bill.sale_operation_id ?? bill.receivable_public_id;
+                        const current = await balanceInside(base, false, 'bill', ref);
+                        if (current.working !== bill.outstanding_amount ||
+                            units(bill.applied_amount, 2, true) > units(current.working, 2)) {
+                            throw Error('This bill has changed. Check the balance again.');
+                        }
+                    }
                 }
+                requireFact(deps.size <= 200);
                 for (const dep of deps) {
                     const prior = await store.outbox.get(dep);
                     requireFact(uuidV4(dep) && prior?.profile === profile && prior.device === device &&
@@ -398,6 +410,7 @@ export function localWork(session, current) {
     }
 
     // Leadership is short-lived. A lost tab leaves the next owner an outcome lookup, never a new ID.
+    const supported = type => ['money.expense', 'sale.complete', 'customer.credit_create', 'debt.collect'].includes(type);
     const dispatchTables = [store.outbox, store.leaders, store.deliveries, store.grants];
     async function claim(owner, manual) {
         return transaction(dispatchTables, false, async base => {
@@ -415,7 +428,7 @@ export function localWork(session, current) {
                 const command = await unpack(row, 'command', row.id, row.sequence);
                 requireFact(command.operation_id === row.id && command.device_id === device &&
                     command.generation === base.generation && command.provision_id === profile);
-                if (command.type !== 'money.expense' || command.version !== 1 || command.protocol !== 1) {
+                if (!supported(command.type) || command.version !== 1 || command.protocol !== 1) {
                     return { stop: 'unsupported' };
                 }
                 if (saved?.next > now) return { stop: 'wait' };
@@ -433,7 +446,13 @@ export function localWork(session, current) {
                 const lookup = Boolean(saved?.uncertain);
                 await store.leaders.put({ device, owner, id: row.id, until: now + 30000 });
                 await store.deliveries.put({ id: row.id, uncertain: true, attempts: saved?.attempts ?? 0 });
-                return { lookup, body: { command, grant_evidence: proof.evidence } };
+                const body = { command, grant_evidence: proof.evidence };
+                if (command.type === 'customer.credit_create') {
+                    const sale = await store.outbox.get(command.payload.linked_sale_operation_id);
+                    requireFact(sale?.profile === profile && sale.device === device);
+                    body.linked_sale = await unpack(sale, 'command', sale.id, sale.sequence);
+                }
+                return { lookup, body };
             }
             return { stop: 'empty' };
         });
@@ -470,10 +489,36 @@ export function localWork(session, current) {
 
     async function receipt(id) {
         return transaction([store.outbox, store.deliveries], false, async base => {
-            allow('money', base);
-            requireFact((await store.outbox.get(id))?.profile === profile);
+            const rowCommand = await store.outbox.get(id);
+            requireFact(rowCommand?.profile === profile);
+            validate(await unpack(rowCommand, 'command', id, rowCommand.sequence), base);
             const row = await store.deliveries.get(id);
             return row?.terminal ? unpack(row, 'receipt', id) : null;
+        });
+    }
+
+    async function tradeHistory() {
+        return transaction([store.outbox, store.deliveries, store.drafts], false, async base => {
+            ready(base);
+            requireFact(base.trading && !base.ack);
+            const transactions = [], baskets = [];
+            for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
+                const cmd = await unpack(row, 'command', row.id, row.sequence);
+                if (!['sale.complete', 'debt.collect'].includes(cmd.type) || !permitted(cmd.type, rights, base)) continue;
+                const delivery = await store.deliveries.get(row.id);
+                const result = delivery?.terminal ? await unpack(delivery, 'receipt', row.id) : null;
+                transactions.push({ ...cmd, result, covered: base.covered.includes(row.id) });
+            }
+            for (const draft of await store.drafts.where('profile').equals(profile).toArray()) {
+                if (draft.slip) continue;
+                const saved = await unpack(draft, 'draft', draft.id, draft.revision);
+                if (saved.items.at(-1).type === 'sale.complete' && saved.rights.permissions.every(has)
+                    && saved.items.every(entry => permitted(entry.type, rights, base))) {
+                    baskets.push({ id: draft.id, revision: draft.revision });
+                }
+            }
+            transactions.sort((a, b) => BigInt(a.client_sequence) > BigInt(b.client_sequence) ? -1 : 1);
+            return { transactions, baskets, can: type => permitted(type, rights, base) };
         });
     }
 
@@ -485,7 +530,7 @@ export function localWork(session, current) {
             const command = await unpack(row, 'command', row.id, row.sequence);
             const result = await unpack(delivery, 'receipt', row.id);
             requireFact(result.operation_id === row.id && command.generation === page.generation &&
-                command.type === 'money.expense');
+                supported(command.type));
             if (result.state === 'ACCEPTED') {
                 requireFact(result.resource_id === command.resource_id);
                 if (BigInt(result.change_sequence) > BigInt(page.cursor)) {
@@ -523,33 +568,35 @@ export function localWork(session, current) {
     }
 
     async function balance(kind, id) {
-        return transaction([store.base, store.overlay], false, async (base, expired) => {
-            allow(kind, base);
-            const row = await store.base.get([profile, kind, id]);
-            const value = row ? await unpack(row, 'base', kind, id) : null;
-            const refs = [];
-            const scale = kind === 'stock' ? 4 : 2;
-            let delta = 0n, name, provisional = false;
-            for (const effect of await store.overlay.where('profile').equals(profile).toArray()) {
-                for (const item of await unpack(effect, 'effect', effect.id)) {
-                    if (item.id === id && kind === 'debt' && item.kind === 'customer') provisional = true;
-                    if (item.kind !== kind || item.id !== id) continue;
-                    if (kind === 'bill' && item.origin) provisional = true;
-                    if (kind === 'customer') name = item.name;
-                    else delta += signed(item.delta, scale);
-                    if (refs.at(-1) !== effect.id) refs.push(effect.id);
-                }
+        return transaction([store.base, store.overlay], false, (base, expired) => balanceInside(base, expired, kind, id));
+    }
+
+    async function balanceInside(base, expired, kind, id) {
+        allow(kind, base);
+        const row = await store.base.get([profile, kind, id]);
+        const value = row ? await unpack(row, 'base', kind, id) : null;
+        const refs = [];
+        const scale = kind === 'stock' ? 4 : 2;
+        let delta = 0n, name, provisional = false;
+        for (const effect of await store.overlay.where('profile').equals(profile).toArray()) {
+            for (const item of await unpack(effect, 'effect', effect.id)) {
+                if (item.id === id && kind === 'debt' && item.kind === 'customer') provisional = true;
+                if (item.kind !== kind || item.id !== id) continue;
+                if (kind === 'bill' && item.origin) provisional = true;
+                if (kind === 'customer') name = item.name;
+                else delta += signed(item.delta, scale);
+                if (refs.at(-1) !== effect.id) refs.push(effect.id);
             }
-            const info = { asOf: base.asOf, stale: true, readOnly: expired, pending: refs };
-            if (kind === 'customer') return { ...info, customer: value ?? (name ? { name } : null) };
-            const confirmed = value?.amount ?? null;
-            return { ...info, confirmed, pendingChange: decimal(delta, scale),
-                working: confirmed === null ? (provisional ? decimal(delta, scale) : null) : decimal(signed(confirmed, scale) + delta, scale) };
-        });
+        }
+        const info = { asOf: base.asOf, stale: true, readOnly: expired, pending: refs };
+        if (kind === 'customer') return { ...info, customer: value ?? (name ? { name } : null) };
+        const confirmed = value?.amount ?? null;
+        return { ...info, confirmed, pendingChange: decimal(delta, scale),
+            working: confirmed === null ? (provisional ? decimal(delta, scale) : null) : decimal(signed(confirmed, scale) + delta, scale) };
     }
 
     return {
-        claim, finish, receipt, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        claim, finish, receipt, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

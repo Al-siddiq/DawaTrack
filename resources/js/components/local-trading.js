@@ -1,0 +1,96 @@
+import { db, unlock, onLock, readOnly } from '../shared/offline-trust.js';
+import { localWork } from '../shared/local-work.js';
+import { operationSender } from '../shared/operation-sender.js';
+import { trading } from '../shared/trading.js';
+
+const { h, ref, onUnmounted } = window.Vue;
+
+// Keep the ordinary form outside the modal and the profile key outside Vue state.
+export const LocalTrading = {
+    props: { scope: String, customerId: String },
+    setup(props) {
+        const enabled = ref(false), dialog = ref(null), host = ref(null), message = ref(''), busy = ref(false);
+        let controller, timer;
+        const profile = () => db().profiles.where('scope').equals(props.scope).first();
+        if (props.scope && navigator.serviceWorker?.controller && window.Dexie) {
+            profile().then(row => {
+                enabled.value = Boolean(row?.trading && !row.blocked && !row.refreshRequired);
+            }).catch(() => {});
+        }
+        function lock() {
+            controller?.abort();
+            clearInterval(timer);
+            dialog.value?.close();
+            host.value?.replaceChildren();
+            dialog.value?.querySelector('form')?.reset();
+            message.value = '';
+            busy.value = false;
+        }
+        const unsubscribe = onLock(lock);
+        onUnmounted(() => { unsubscribe(); lock(); });
+
+        async function enter(event) {
+            event.preventDefault();
+            if (busy.value) return;
+            busy.value = true;
+            controller = new AbortController();
+            const { signal } = controller;
+            const form = event.target, pin = form.elements.localPin.value;
+            form.reset();
+            const current = () => !signal.aborted && !document.hidden;
+            const notice = text => { if (current()) message.value = text; };
+            try {
+                const row = await profile();
+                const session = await unlock(row.id, pin);
+                session.work = localWork(session, current);
+                session.saved = await session.work.prepared();
+                if (!session.saved?.trading || session.saved.readOnly || session.saved.pendingAck) {
+                    throw Error('Refresh your test shop records first.');
+                }
+                const container = document.createElement('div');
+                await trading(container, session, undefined, props.customerId ? 'payment' : 'sale', props.customerId);
+                if (!current()) return;
+                host.value.replaceChildren(container);
+                form.hidden = true;
+                notice('Saved records may have changed. Check the slip before entering another transaction.');
+                const send = operationSender(session.work, signal, notice);
+                if (navigator.onLine) send().then(review => {
+                    if (review) notice('A saved record needs checking.');
+                }).catch(error => notice(error.message));
+                timer = setInterval(async () => {
+                    if (await readOnly(session.grant).catch(() => true) && current()) lock();
+                }, 5000);
+            } catch (error) {
+                notice(error.name === 'Error' ? error.message : 'Check your offline access.');
+            } finally {
+                if (current()) busy.value = false;
+            }
+        }
+        function open() {
+            const modal = dialog.value;
+            modal.querySelector('form').hidden = false;
+            modal.showModal();
+            const events = new AbortController();
+            let idle;
+            const reset = () => { clearTimeout(idle); idle = setTimeout(lock, 300000); };
+            reset();
+            for (const name of ['pointerdown', 'keydown']) modal.addEventListener(name, reset, { signal: events.signal });
+            document.addEventListener('visibilitychange', lock, { signal: events.signal });
+            window.addEventListener('pagehide', lock, { signal: events.signal });
+            modal.onclose = () => { clearTimeout(idle); events.abort(); lock(); };
+        }
+        return () => enabled.value && h('div', [
+            h('button', { type: 'button', class: 'ui-button', onClick: open }, 'Test shop · Open saved records'),
+            h('dialog', { ref: dialog, class: 'local-trading', 'aria-label': 'Test shop' }, [
+                h('button', { type: 'button', class: 'ui-button', onClick: lock }, 'Lock and close'),
+                h('form', { onSubmit: enter }, [
+                    h('label', ['Offline PIN', h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off',
+                        name: 'localPin', required: true, pattern: '[0-9]{6,12}', class: 'form-control' })]),
+                    h('button', { type: 'submit', disabled: busy.value, class: 'ui-button' }, 'Unlock'),
+                ]),
+                h('p', { role: 'status' }, message.value),
+                h('div', { ref: host }),
+            ]),
+        ]);
+    },
+};

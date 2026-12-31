@@ -38,33 +38,79 @@ final class SaleDraftService
                 if ($old) {
                     return $id;
                 }
-                $customer = $this->customer(
-                    $context,
-                    $input["customer_public_id"] ?? null,
-                );
-                $now = UtcTimestamp::now();
-                $occurred = array_key_exists("occurred_at", $input)
-                    ? DraftInput::occurred($input["occurred_at"])
-                    : $now;
-                $this->database->table("sales")->insert([
-                    "public_id" => $id,
-                    "tenant_id" => $context->tenantId,
-                    "shop_id" => $context->shopId,
-                    "kind" => "SALE",
-                    "status" => "DRAFT",
-                    "customer_id" => $customer["id"] ?? null,
-                    "occurred_at" => $occurred,
-                    "device_local_offset_minutes" => DraftInput::offset(
-                        $input["device_local_offset_minutes"] ?? null,
-                    ),
-                    "created_by_user_id" => $context->userId,
-                    "created_at" => $now,
-                    "updated_at" => $now,
-                ]);
+                $this->insertDraft($context, $input, $id);
                 return $id;
             },
         );
     }
+    private function insertDraft(ShopContext $context, array $input, string $id): void
+    {
+        $customer = $this->customer(
+            $context,
+            $input["customer_public_id"] ?? null,
+        );
+        $now = UtcTimestamp::now();
+        $occurred = array_key_exists("occurred_at", $input)
+            ? DraftInput::occurred($input["occurred_at"])
+            : $now;
+        $this->database->table("sales")->insert([
+            "public_id" => $id,
+            "tenant_id" => $context->tenantId,
+            "shop_id" => $context->shopId,
+            "kind" => "SALE",
+            "status" => "DRAFT",
+            "customer_id" => $customer["id"] ?? null,
+            "occurred_at" => $occurred,
+            "device_local_offset_minutes" => DraftInput::offset(
+                $input["device_local_offset_minutes"] ?? null,
+            ),
+            "created_by_user_id" => $context->userId,
+            "created_at" => $now,
+            "updated_at" => $now,
+        ]);
+    }
+
+    private function insertLine(ShopContext $context, array $row, array $input, string $itemId): void
+    {
+        $values = $this->itemValues($context, $input, (int) $row["id"]);
+        $now = UtcTimestamp::now();
+        $this->database->table("sale_items")->insert(
+            $values + [
+                "public_id" => $itemId,
+                "tenant_id" => $context->tenantId,
+                "shop_id" => $context->shopId,
+                "sale_id" => $row["id"],
+                "unit_cost_snapshot" => "0.000000",
+                "line_cogs_amount" => "0.00",
+                "created_at" => $now,
+                "updated_at" => $now,
+            ],
+        );
+    }
+
+    /** The exchange already holds Shop roots and the applicable control locks. */
+    public function frozenDraft(ShopContext $context, array $command, bool $originalOverride): string
+    {
+        if ($this->database->transDepth !== 1) throw new \LogicException('A receipt transaction is required.');
+        $payload = $command['payload'];
+        $id = $command['resource_id'];
+        if ($this->database->table('sales')->where('public_id', $id)->countAllResults()
+            || $this->database->table('sale_items')->whereIn('public_id', array_column($payload['items'], 'public_id'))->countAllResults()) {
+            throw new ApiException('SALE_IDENTITY_CONFLICT', 'Check the original sale.', 409);
+        }
+        $this->insertDraft($context, [
+            'customer_public_id' => $payload['customer_public_id'] ?? null,
+            'occurred_at' => $command['client_occurred_at'],
+            'device_local_offset_minutes' => $command['device_local_offset_minutes'],
+        ], $id);
+        $draft = $this->locked($context, $id);
+        foreach ($payload['items'] as $line) {
+            $line['original_override'] = $originalOverride;
+            $this->insertLine($context, $draft, $line, $line['public_id']);
+        }
+        return $draft['updated_at'];
+    }
+
     public function update(ShopContext $context, string $id, array $input): void
     {
         DraftInput::only($input, [
@@ -121,20 +167,7 @@ final class SaleDraftService
             $input,
             $itemId,
         ) {
-            $values = $this->itemValues($context, $input, (int) $row["id"]);
-            $now = UtcTimestamp::now();
-            $this->database->table("sale_items")->insert(
-                $values + [
-                    "public_id" => $itemId,
-                    "tenant_id" => $context->tenantId,
-                    "shop_id" => $context->shopId,
-                    "sale_id" => $row["id"],
-                    "unit_cost_snapshot" => "0.000000",
-                    "line_cogs_amount" => "0.00",
-                    "created_at" => $now,
-                    "updated_at" => $now,
-                ],
-            );
+            $this->insertLine($context, $row, $input, $itemId);
         });
     }
     public function updateItem(
@@ -472,7 +505,7 @@ final class SaleDraftService
     ): array {
         $product = $this->database
             ->table("products p")
-            ->select("p.id,p.current_selling_price,p.status")
+            ->select("p.id,p.current_selling_price,p.status,p.unit_name")
             ->join(
                 "stock_positions sp",
                 "sp.product_id=p.id AND sp.tenant_id=p.tenant_id",
@@ -500,6 +533,12 @@ final class SaleDraftService
                 "Inactive Products cannot be added to Sale drafts.",
                 409,
             );
+        }
+        if (($input['original_override'] ?? true) === false && $input['unit_selling_price'] !== $product['current_selling_price']) {
+            throw new ApiException('SALE_PRICE_PERMISSION_REQUIRED', 'Check the selling price.', 409);
+        }
+        if (isset($input['observed_unit']) && $input['observed_unit'] !== $product['unit_name']) {
+            throw new ApiException('PRODUCT_UNIT_CHANGED', 'Check the product unit before recording this sale.', 409);
         }
         $price = $this->price(
             $context,

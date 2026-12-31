@@ -125,3 +125,7 @@ No new permission. Registered Device proof, active matching provision, current a
 ## Phase 10 WP6
 
 No new role. C06 requires financial.view and financial.record in both original grant and current permissions. Only authenticated, scoped test installations can exchange expenses. No Admin submission, proxy attribution or bypass of a Cash control. [WP6](../Phase-10/WP6_Verification.md).
+
+## Phase 10 WP7
+
+The [trading pilot](../Phase-10/WP7_Verification.md) reuses existing rights. The original provision and current membership must allow sale.view and sale.record for sales. A price difference requires sale.price_override at both points. A new customer also needs customer.view and customer.manage, with customer.private for optional phone or notes. Collection requires customer.view, debt.view and debt.payment.record, plus debt.payment.allocate for explicit allocation. No new grants or administrative shortcuts. Product selection uses the authorised inventory download. Cash and stock controls still apply.

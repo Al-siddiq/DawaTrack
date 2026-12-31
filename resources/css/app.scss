@@ -243,3 +243,23 @@ p { color: var(--dt-muted); line-height: 1.65; }
     .dashboard-period-form > div:first-child { grid-column:auto; }
     .dashboard-heading { align-items:stretch; }
 }
+
+dialog.local-trading {
+    width: min(94vw, 28rem);
+    max-height: 90vh;
+    overflow-wrap: anywhere;
+    border: 1px solid #d9e5df;
+    border-radius: 1rem;
+    &::backdrop { background: rgba(0, 0, 0, .5); }
+    @media print {
+        position: static;
+        max-height: none;
+        button, form, [role=status] { display: none; }
+    }
+}
+@media print {
+    body:has(dialog.local-trading[open]) {
+        visibility: hidden;
+        dialog.local-trading { visibility: visible; }
+    }
+}
