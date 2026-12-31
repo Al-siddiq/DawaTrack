@@ -20,6 +20,7 @@ export function db() {
             pages: '[profile+group+index],[profile+group],profile',
         });
         database.version(4).stores({ leaders: 'device', deliveries: 'id' });
+        database.version(5).stores({ countHolds: 'device', countSheets: '[profile+revision],profile' });
     }
     return database;
 }
@@ -78,7 +79,7 @@ export async function setup(scope, label, password, pin, request) {
     const wrapped = await seal(await pinKey(pin, salt), raw, binding);
     raw.fill(0);
     const proof = await seal(key, utf8.encode(JSON.stringify(grant)), binding + '/' + version);
-    const row = { id, scope, label: label.trim(), marker, version, salt, wrapped,
+    const row = { id, scope, device: grant.device, label: label.trim(), marker, version, salt, wrapped,
         check: await seal(key, utf8.encode('profile'), binding),
         attempts: 0, anchor: started, last: Date.now(), server: clock(server_time) };
     const store = db();
@@ -153,7 +154,17 @@ export async function refreshTrust() {
     if (!deny && (!response.ok || !result.success)) return;
     const store = db();
     let changed = false;
-    await store.transaction('rw', store.profiles, async () => {
+    await store.transaction('rw', store.profiles, store.countHolds, async () => {
+        if (!deny && result.data.device && Array.isArray(result.data.counting)) {
+            const device = result.data.device;
+            const held = await store.countHolds.get(device);
+            if (result.data.count_active || held) {
+                const counting = result.data.counting;
+                if (JSON.stringify(held?.counting) !== JSON.stringify(counting)) changed = true;
+                await store.countHolds.put({ device, cycle:held?.cycle ?? crypto.randomUUID(),
+                    nonce:held?.nonce ?? crypto.randomUUID(), counting });
+            }
+        }
         for (const old of before) {
             const row = await store.profiles.get(old.id);
             if (!row || row.marker !== old.marker || row.blocked) continue;

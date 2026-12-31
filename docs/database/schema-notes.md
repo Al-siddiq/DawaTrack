@@ -66,3 +66,7 @@ device_sync_cursors has one row per registered Device and generation, with a sco
 ## Phase 10 WP6
 
 sync_receipts binds the Device and membership through the scoped provision FK and verifies the actor with the membership identity FK. The Device sequence is unique across generations. Only ACCEPTED, REJECTED and NEEDS_ATTENTION can commit. The optional idempotency key stays null for C06. The protected grant remains in the browser. minimum_valid_version starts at the current version during upgrade and advances on re-enrolment after revocation. Ordinary renewal preserves it. Never reset cursor progress or repopulate missing receipts by guessing. Dexie v4 adds leaders keyed by Device and deliveries by operation. [WP6](../Phase-10/WP6_Verification.md).
+
+## Phase 10 WP10
+
+device_sync_cursors gains count_version for conditional pause and release, count_paused_at for freshness, count_position for acknowledged coverage and count_sequence for the submitted prefix. Unknown remains null. No new server accounting tables. Dexie v5 adds countHolds by device and encrypted countSheets by profile and revision. [Contract](../Phase-10/WP10_Contract.md)

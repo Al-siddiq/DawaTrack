@@ -26,6 +26,9 @@ final class AccessOpsConnection extends SQLite3\Connection
     protected function execute(string $sql)
     {
         if (str_contains($sql, 'information_schema.REFERENTIAL_CONSTRAINTS')) {
+            if (str_contains($sql, 'fk_variances_cash_count')) {
+                return parent::execute("SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8");
+            }
             return parent::execute("SELECT 'fk_audit_events_device' AS CONSTRAINT_NAME");
         }
         if (str_ends_with($sql, ' new_average')) {
@@ -34,6 +37,7 @@ final class AccessOpsConnection extends SQLite3\Connection
         if (str_starts_with($sql, 'SELECT CAST(') && str_ends_with($sql, ' value')) {
             $sql = "SELECT printf('%.4f',value) value FROM ($sql)";
         }
+        $sql = preg_replace('/JSON_UNQUOTE\((JSON_EXTRACT\([^)]+\))\)/','$1',$sql);
         $sql = str_replace(' <=> ', ' IS ', $sql);
         // Match the DECIMAL string representation of MySQL for the small whole-naira fixtures.
         if (str_starts_with($sql, 'SELECT CAST(') && str_ends_with($sql, ' quantity')) {
@@ -311,6 +315,8 @@ final class PlatformAccessTest extends CIUnitTestCase
         ] as $table => $columns) {
             $db->query("CREATE TABLE $table (id INTEGER PRIMARY KEY,tenant_id,shop_id,$columns)");
         }
+        $db->query('CREATE TABLE reconciliation_device_acknowledgements (reconciliation_session_id,tenant_id,shop_id,
+                registered_device_id,readiness_status)');
         $products = [2 => Uuid::v4(), 3 => Uuid::v4()];
         foreach ($products as $id => $public) {
             $db->query("UPDATE products SET public_id=?,unit_name='bag',updated_at='v1' WHERE id=?", [$public, $id]);
@@ -415,6 +421,26 @@ final class PlatformAccessTest extends CIUnitTestCase
             foreach (['expected_quantity','cost_basis_state','average_unit_cost','version'] as $field) {
                 self::assertSame($position()[$field], $online[$field]);
             }
+
+            // An excluded phone returns while a full count is still open.
+            $db->query("INSERT INTO reconciliation_device_acknowledgements VALUES (2,1,2,1,'EXCLUDED')");
+            $db->query("UPDATE reconciliation_sessions SET public_id=?,scope='FULL',control_kind='STANDARD',cutoff_at=? WHERE id=2",
+                [$lateId=Uuid::v4(),\App\Support\UtcTimestamp::now()]);
+            $lateCash = $message(10,'money.expense',$cash);
+            $lateStock = $remove(11,'DAMAGED');
+            $this->rejects(fn () => $send($lateCash),503);
+            self::assertSame(9,$db->table('sync_receipts')->countAllResults());
+            $db->query("UPDATE reconciliation_sessions SET status='FINALIZED' WHERE id=2");
+            $snapshot = $db->table('reconciliation_sessions')->where('id',2)->get()->getRowArray();
+            foreach ([$lateCash,$lateStock] as $late) {
+                $outcome = $send($late);
+                self::assertSame('ACCEPTED',$outcome['state'],$outcome['code']);
+                self::assertSame($outcome,$send($late));
+            }
+            self::assertSame(2,$db->table('audit_events')->where(['resource_public_id'=>$lateId,
+                'action_code'=>'reconciliation.late_operation_associated'])->countAllResults());
+            self::assertSame($snapshot,$db->table('reconciliation_sessions')->where('id',2)->get()->getRowArray());
+
         } finally {
             $config->key = $original;
         }
@@ -607,6 +633,129 @@ final class PlatformAccessTest extends CIUnitTestCase
             self::assertGreaterThan(0,$devices->history($owner,1,20)['devices'][0]['progress']['open']);
         } finally {
             $config->key = $original;
+        }
+    }
+
+    public function testPhysicalCountAndCutoff(): void
+    {
+        [$db,$staff,$cookie,$trust,,$audit,$changes] = $this->exchangeFixture();
+        $access = new CommercialAccess($db,$audit);
+        $owner = new ShopContext(1,2,6,7,'PRIMARY_OWNER');
+        $db->query("INSERT INTO tenant_memberships VALUES (6,1,7,'PRIMARY_OWNER','ACTIVE')");
+        $db->query('INSERT INTO users VALUES (7,1,NULL)');
+        $db->query('ALTER TABLE users ADD COLUMN username');
+        $db->query("UPDATE registered_devices SET display_name='Phone'");
+        $db->query("INSERT INTO registered_devices (tenant_id,shop_id,public_id,status,display_name) VALUES
+            (1,2,?,'ACTIVE','Away'),(3,4,?,'ACTIVE','Foreign')",[$away=Uuid::v4(),Uuid::v4()]);
+        $db->query('ALTER TABLE shops ADD COLUMN created_at');
+        $db->query("UPDATE shops SET created_at='2025-01-01 00:00:00.000000'");
+        $db->query('CREATE TABLE sync_resolutions (operation_id)');
+        foreach (['reported_pending','reported_at','count_paused_at','count_position','count_sequence','count_version INTEGER DEFAULT 0'] as $column) {
+            $db->query("ALTER TABLE device_sync_cursors ADD COLUMN $column");
+        }
+        $db->query('DROP TABLE reconciliation_sessions');
+        foreach ([
+            'reconciliation_sessions'=>'public_id,scope,control_kind,status,cash_period_starts_at,stock_period_starts_at,
+                cutoff_at,cutoff_change_sequence,sync_generation_id,previous_cash_session_id,previous_stock_session_id,
+                started_by_user_id,started_at,created_at,updated_at,counts_committed_by_user_id,counts_committed_at,
+                finalized_by_user_id,finalized_at,aborted_by_user_id,aborted_at,abort_reason',
+            'reconciliation_staff_contexts'=>'reconciliation_session_id,membership_id,context_role,user_id,context_starts_at,context_ends_at,notes,created_at',
+            'reconciliation_stock_counts'=>'reconciliation_session_id,product_id,expected_quantity,expected_average_unit_cost,
+                actual_quantity,variance_quantity,counted_by_user_id,counted_at,explanation,committed_at,created_at,updated_at',
+            'reconciliation_device_acknowledgements'=>'reconciliation_session_id,registered_device_id,readiness_status,
+                acknowledged_change_sequence,decided_by_user_id,decided_at,created_at,reason',
+            'reconciliation_variances'=>'public_id','reconciliation_variance_notes'=>'public_id',
+            'stock_movements'=>'public_id,occurred_at,posted_at',
+        ] as $table=>$columns) $db->query("CREATE TABLE $table (id INTEGER PRIMARY KEY,tenant_id,shop_id,$columns)");
+        foreach (['average_unit_cost','version','cost_basis_state'] as $column) $db->query("ALTER TABLE stock_positions ADD COLUMN $column");
+        $db->query("UPDATE products SET unit_name='bag',public_id=? WHERE id=2",[$product=Uuid::v4()]);
+        $db->query("INSERT INTO stock_positions VALUES (1,2,2,'37.0000','838.000000',1,'VALID')");
+        $db->query("UPDATE device_sync_cursors SET tenant_id=1,shop_id=2,last_delivered_sequence=0,last_acknowledged_at='now',reported_pending=0");
+        $config = config('Encryption');
+        $previous = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($owner,$cookie,null);
+            // SQLite text literals cannot carry the embedded zero in this binary owner snapshot.
+            $digest = hash('sha256',json_encode($grant['rights'],JSON_THROW_ON_ERROR));
+            $db->query("UPDATE offline_user_provisions SET permissions_snapshot_hash=X'$digest'");
+            $identity = ['provision_id'=>$grant['id'],'marker'=>$grant['marker']];
+            $service = new \App\Modules\Reconciliation\Application\ControlService($db,$access,$audit,$changes,$config->key,'STOCK');
+            $gate = new \App\Modules\Reconciliation\Application\CountReadiness($db,$changes);
+            $proof = new \App\Modules\Reconciliation\Application\ReadinessProof($config->key);
+            $plan = fn ($id) => $access->mutate($owner,[],fn () => $gate->plan($owner,'STOCK',$id,$proof));
+            $transition = fn ($input) => $access->mutate($owner,[],fn () => $gate->transition($owner,$trust,$cookie,$input+$identity));
+            $probe = fn () => $transition(['action'=>'probe']);
+            $pause = ['action'=>'pause','pending'=>0,'cursor'=>'0','sequence'=>'0'] + $probe();
+            $id = Uuid::v4();
+            self::assertCount(2,$plan($id)['devices']);
+            $this->rejects(fn () => $transition(['pending'=>1]+$pause),409);
+            $this->rejects(fn () => $transition(['sequence'=>'1']+$pause),409);
+            $transition($pause);
+            $this->rejects(fn () => $transition($pause),409);
+            $problems = fn () => array_column($plan($id)['devices'],'problem','id');
+            self::assertNull($problems()[$this->device]);
+            self::assertNotNull($problems()[$away]);
+            $start = ['public_id'=>$id,'proof'=>$plan($id)['proof'],'exclude'=>[$away=>'Phone not available']];
+            $staffPlan = $access->mutate($staff,[],fn () => $gate->plan($staff,'STOCK',$id,$proof));
+            $this->rejects(fn () => $access->mutate($staff,[],fn () =>
+                $gate->verify($staff,'STOCK',$id,$proof,['proof'=>$staffPlan['proof']]+$start,$access)),403);
+            $this->rejects(fn () => $service->start($owner,['exclude'=>[]]+$start),409);
+            $this->rejects(fn () => $service->start($owner,['exclude'=>[$away=>' ']]+$start),422);
+            $db->query("UPDATE device_sync_cursors SET count_paused_at='2000-01-01'");
+            self::assertNotNull($problems()[$this->device]);
+            $this->rejects(fn () => $service->start($owner,$start),409);
+            $transition($probe()+$pause);
+            $db->query("INSERT INTO sync_changes (sync_generation_id,tenant_id,shop_id) VALUES (1,1,2)");
+            $this->rejects(fn () => $service->start($owner,$start),409);
+            self::assertSame(0,$db->table('reconciliation_sessions')->countAllResults());
+            $db->query('UPDATE device_sync_cursors SET last_delivered_sequence=1,last_acknowledged_sequence=1');
+            $transition(['cursor'=>'1']+$probe()+$pause);
+            $start['proof'] = $plan($id)['proof'];
+            self::assertSame($id,$service->start($owner,$start));
+            self::assertSame(1,$db->table('audit_events')->where('action_code','reconciliation.device_excluded')->countAllResults());
+            $this->rejects(fn () => $transition(['action'=>'release']+$probe()),409);
+            $control = $db->table('reconciliation_sessions')->get()->getRowArray();
+            $challenge = $proof->encode(['control_public_id'=>$id,'device_public_id'=>$this->device,'user_id'=>7,
+                'membership_id'=>6,'generation_uuid'=>$probe()['generation'],'cutoff_at'=>$control['cutoff_at'],'sequence'=>'1']);
+            $request = $identity + ['scope'=>'STOCK','id'=>$id];
+            $sheet = fn () => $service->sheet($owner,$cookie,$request,false);
+            $this->rejects($sheet,409);
+            $service->acknowledge($owner,$id,['proof'=>$challenge],$cookie);
+            $first = $sheet();
+            self::assertSame(['id','name','unit'],array_keys($first['items'][0]));
+            self::assertStringNotContainsString('37.0000',json_encode($first));
+            $upload = fn ($revision,$values) => $service->sheet($owner,$cookie,$request+compact('revision','values'),true);
+            $this->rejects(fn () => $upload($first['revision'],[$product=>'19',Uuid::v4()=>'20']),422);
+            $row = fn () => $db->table('reconciliation_stock_counts')->get()->getRowArray();
+            self::assertNull($row()['actual_quantity']);
+            $service->count($owner,$id,['product_public_id'=>$product,'actual_quantity'=>'36','expected_updated_at'=>$row()['updated_at']]);
+            $this->rejects(fn () => $upload($first['revision'],[$product=>'37']),409);
+            $copy = $sheet();
+            $upload($copy['revision'],[$product=>'37']);
+            self::assertSame('37.0000',$row()['actual_quantity']);
+            $this->rejects(fn () => $upload($copy['revision'],[$product=>'38']),409);
+            $evidence = new \App\Modules\Reconciliation\Infrastructure\StockCountEvidence($db);
+            $service->commit($owner,$id,['expected_commit_revision'=>$evidence->commitRevision($owner,$control+['generation_uuid'=>$probe()['generation']],null)]);
+            $service->review($owner,$id);
+            $service->finalize($owner,$id);
+            $this->rejects(fn () => $upload($copy['revision'],[$product=>'40']),409);
+            $frozen = $row();
+            $db->query("INSERT INTO stock_movements (public_id,tenant_id,shop_id,occurred_at,posted_at)
+                VALUES (?,1,2,'2025-01-02','2099-01-01')",[$source=Uuid::v4()]);
+            $command = new \App\Modules\Sync\Domain\ChangeCommand(1,2,'stock_movement',$source);
+            $access->mutate($owner,[],fn () => $changes->publish([$command]));
+            self::assertSame(1,$db->table('audit_events')->where('action_code','reconciliation.late_operation_associated')->countAllResults());
+            self::assertSame($frozen,$row());
+            $transition(['action'=>'release']+$probe());
+            $other = Uuid::v4();
+            $service->start($owner,['public_id'=>$other,'proof'=>$plan($other)['proof'],
+                'exclude'=>[$away=>'Away',$this->device=>'No access now']]);
+            $service->abort($owner,$other,['reason'=>'Shop closing']);
+            $this->rejects(fn () => $service->sheet($owner,$cookie,['id'=>$other]+$request,false),409);
+        } finally {
+            $config->key = $previous;
+            \Config\Services::resetSingle('encrypter');
         }
     }
 

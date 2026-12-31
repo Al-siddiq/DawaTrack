@@ -51,3 +51,4 @@ header img { object-fit: contain; }
 #activity h2 { font-size: 1.15rem; }
 #activity h3 { font-size: 1rem; }
 #activity p { margin: .4rem 0; }
+#counts { overflow-wrap: anywhere; min-width: 0; } #counts summary { padding-block: .75rem; cursor: pointer; }

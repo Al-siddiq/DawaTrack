@@ -1,3 +1,4 @@
+import { changeHold } from './count-sheets.js';
 import { apiRequest } from '../api/http-client.js';
 import { db, unlock, refreshTrust } from './offline-trust.js';
 import { operationSender } from './operation-sender.js';
@@ -22,11 +23,14 @@ async function logo(brand, signal) {
     });
 }
 
-export async function download(scope, pin, signal, notice, sendOnly = false, test = false) {
+export async function download(scope, pin, signal, notice, sendOnly = false, test = false, hold = '') {
     const row = await db().profiles.where('scope').equals(scope).first();
     if (!row) throw Error('Set your offline PIN first.');
     const session = await unlock(row.id, pin);
     const work = localWork(session, () => !signal.aborted && !document.hidden);
+    const transition = () => changeHold({ ...session, work }, hold, async (path, body) =>
+        (await apiRequest('/api/v1/shop/sync/' + path, { method:'POST', body:JSON.stringify(body), signal, cache:'no-store' })).data);
+    if (hold === 'release') return transition();
     const send = operationSender(work, signal, notice);
     const review = await send(true);
     if (sendOnly || review) return review;
@@ -85,6 +89,7 @@ export async function download(scope, pin, signal, notice, sendOnly = false, tes
         if (ack && applied) {
             window.dispatchEvent(new Event('dt:records-refreshed'));
             await send.report(true);
+            if (hold === 'pause') await transition();
             return review;
         }
         if (data.complete) applied = true;

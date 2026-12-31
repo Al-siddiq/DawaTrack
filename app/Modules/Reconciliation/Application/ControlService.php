@@ -35,11 +35,13 @@ class ControlService
 
     public function start(ShopContext $context, array $input): string
     {
-        CashControlInput::only($input, ['public_id', 'on_duty']);
+        CashControlInput::only($input, ['public_id', 'on_duty', 'proof', 'exclude']);
         $id = CashControlInput::uuid($input['public_id'] ?? null);
         $onDuty = $this->normalizeDuty($input['on_duty'] ?? []);
-        return $this->command($context, ['reconciliation.start'], function () use ($context, $id, $onDuty): string {
-            $fingerprint = hash('sha256', json_encode($onDuty, JSON_THROW_ON_ERROR));
+        return $this->command($context, ['reconciliation.start'], function () use ($context, $id, $onDuty, $input): string {
+            $skips = (array)($input['exclude'] ?? []);
+            ksort($skips,SORT_STRING);
+            $fingerprint = hash('sha256', json_encode($skips ? [$onDuty,$skips] : $onDuty, JSON_THROW_ON_ERROR));
             $existing = $this->repository->control($context, $id, true, false);
             if ($existing) {
                 $record = $this->database->query(
@@ -52,7 +54,8 @@ class ControlService
                 }
                 return $id;
             }
-            new ReadinessProof($this->readinessSecret);
+            [$boundary, $excluded] = (new CountReadiness($this->database, $this->changes))->verify(
+                $context, $this->scope, $id, new ReadinessProof($this->readinessSecret), $input, $this->access);
             (new ControlScopeGuard($this->database))->assertAvailable($context, $this->scope);
             $cashPrior = null;
             $stockPrior = null;
@@ -131,6 +134,9 @@ class ControlService
             foreach ($devices as $device) {
                 $this->record($context, $id, 'reconciliation.device_required', 'Active Device pinned for this control.',
                     ['device_public_id' => $device['public_id'], 'display_name' => $device['display_name']], $root);
+                if (isset($excluded[$device['public_id']])) {
+                    $this->skip($context, $id, $internal, (int)$device['id'], $device['public_id'], $excluded[$device['public_id']]);
+                }
             }
             foreach ($stockExpected as $row) {
                 $this->record($context, $id, 'reconciliation.stock_expected', 'Stock membership and expected cost context frozen at cutoff.', $row, $root);
@@ -144,6 +150,9 @@ class ControlService
                 $this->staff($context, $internal, (int) $member['id'], (int) $member['user_id'], 'ON_DUTY', $duty['starts_at'], $duty['ends_at'], $duty['notes']);
             }
             $watermark = $this->changes->acquireWatermark();
+            if ((string)$watermark->changeSequence !== $boundary) {
+                throw new ApiException('COUNT_TARGET_CHANGED', 'The records changed. Check the phones again.', 409);
+            }
             if ($watermark->generationUuid !== $generation['generation_uuid']) {
                 $this->generationChanged();
             }
@@ -151,6 +160,85 @@ class ControlService
             $this->changes->publish([new ChangeCommand($context->tenantId, $context->shopId, 'reconciliation_session', $id)]);
             return $id;
         });
+    }
+
+    /** Only physical inputs leave this boundary. No expected values, costs, variances or earlier observations. */
+    public function sheet(ShopContext $c, ?string $cookie, array $input, bool $upload): array
+    {
+        CashControlInput::only($input, $upload ? ['scope','id','provision_id','marker','revision','values'] :
+            ['scope','id','provision_id','marker']);
+        $id = CashControlInput::uuid($input['id'] ?? null);
+        $profile = CashControlInput::uuid($input['provision_id'] ?? null);
+        $marker = CashControlInput::text($input['marker'] ?? null, 256);
+        return $this->command($c, ['reconciliation.count'], function () use ($c,$cookie,$input,$id,$profile,$marker,$upload) {
+            $trust = new \App\Modules\Device\Application\OfflineTrust($this->database,$this->access,$this->audit);
+            [$device,$rights] = $trust->downloadScope($c,$cookie,$profile,$marker);
+            if (!in_array('reconciliation.count',$rights,true)) {
+                throw new ApiException('PERMISSION_DENIED','Check your permission to count.',403);
+            }
+            $control = $this->repository->control($c,$id,true);
+            $this->status($control,['COUNTING']);
+            if ($this->activeGeneration()['generation_uuid'] !== $control['generation_uuid']) $this->generationChanged();
+            (new CountReadiness($this->database,$this->changes))->requirePaused($c,$control,(int)$device['id']);
+            $required = $this->required($this->repository->readiness($c,$control),$device['public_id']);
+            if ($required['decision'] !== 'ACKNOWLEDGED') {
+                throw new ApiException('DEVICE_READINESS_REQUIRED','Mark this phone ready before downloading the count.',409);
+            }
+            $cash = $this->hasCash() ? $this->repository->count($c,(int)$control['id'],true) : null;
+            $rows = $this->hasStock() ? (new StockCountEvidence($this->database))->rows($c,$control,true) : [];
+            $sheet = ['id'=>$id,'scope'=>$this->scope,'device'=>$device['public_id'],'profile'=>$profile,
+                'generation'=>$control['generation_uuid'],'cutoff'=>$control['cutoff_at'],
+                'items'=>array_map(static fn ($row) => ['id'=>$row['product_public_id'],'name'=>$row['name'],
+                    'unit'=>$row['unit_name']],$rows)];
+            $binding = [$c->tenantId,$c->shopId,$c->userId,$c->membershipId,$marker,$sheet,
+                (string)$control['cutoff_change_sequence'],StockCountEvidence::revision($id,$rows,$cash)];
+            $sheet['revision'] = hash_hmac('sha256','count-sheet-v1/'.json_encode($binding,JSON_THROW_ON_ERROR),$this->readinessSecret);
+            if (!$upload) return $sheet;
+
+            $values = $input['values'] ?? null;
+            if ($values instanceof \stdClass) $values = (array)$values;
+            if (!is_array($values) || !$values || !is_string($input['revision'] ?? null)
+                || !hash_equals($sheet['revision'],$input['revision'])) {
+                throw new ApiException('CASH_CONTROL_STALE','Check the latest saved count. Keep this copy for review.',409);
+            }
+            $products = array_column($rows,null,'product_public_id');
+            foreach ($values as $key=>$raw) {
+                if ($key === 'cash' && $cash) {
+                    $this->saveCash($c,$id,$cash,CashAmount::parse($raw));
+                } elseif (isset($products[$key])) {
+                    $this->saveStock($c,$id,$products[$key],\App\Modules\Inventory\Application\StockCountAmount::parse($raw));
+                } else {
+                    throw new ApiException('VALIDATION_FAILED','Choose an item in this check.',422);
+                }
+            }
+            $this->audit->append(new AuditAppendCommand(AuditActor::tenantDevice($c->userId,$c->membershipId,
+                $c->tenantId,$c->shopId,(int)$device['id']),'reconciliation.count_uploaded',AuditCategory::RECONCILIATION,
+                'reconciliation_session',$id,'Physical observations uploaded.', ['observations'=>count($values)]));
+            $this->finish($c,$control);
+            return ['id'=>$id,'revision'=>$sheet['revision']];
+        });
+    }
+
+    private function saveStock(ShopContext $context, string $id, array $row, string $value): void
+    {
+        $now = UtcTimestamp::now();
+        $this->database->table('reconciliation_stock_counts')->where('id',$row['id'])->update([
+            'actual_quantity'=>$value,
+            'variance_quantity'=>\App\Modules\Inventory\Application\StockCountAmount::difference($value,(string)$row['expected_quantity']),
+            'counted_by_user_id'=>$context->userId,'counted_at'=>$now,'updated_at'=>$now,
+        ]);
+        $this->record($context,$id,'reconciliation.stock_counted','Physical Stock observation saved.',
+            ['product_public_id'=>$row['product_public_id']]);
+    }
+
+    private function saveCash(ShopContext $context, string $id, array $count, string $amount): void
+    {
+        $now = UtcTimestamp::now();
+        $this->database->table('reconciliation_financial_counts')->where('id', $count['id'])->update([
+            'actual_amount' => $amount, 'variance_amount' => $this->difference($amount, (string) $count['expected_amount']),
+            'counted_by_user_id' => $context->userId, 'counted_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->record($context, $id, $this->event('reconciliation.cash_counted'), 'Physical Cash observation saved.');
     }
 
     public function count(ShopContext $context, string $id, array $input): string
@@ -171,12 +259,7 @@ class ControlService
                 return $id;
             }
             $this->revision($count, $input);
-            $now = UtcTimestamp::now();
-            $this->database->table('reconciliation_financial_counts')->where('id', $count['id'])->update([
-                'actual_amount' => $amount, 'variance_amount' => $this->difference($amount, (string) $count['expected_amount']),
-                'counted_by_user_id' => $context->userId, 'counted_at' => $now, 'updated_at' => $now,
-            ]);
-            $this->record($context, $id, $this->event('reconciliation.cash_counted'), 'Physical Cash observation saved.');
+            $this->saveCash($context,$id,$count,$amount);
             $this->finish($context, $control);
             return $id;
         });
@@ -381,6 +464,7 @@ class ControlService
             if (!$device || $device['status'] !== 'ACTIVE') {
                 throw new ApiException('DEVICE_PROOF_REQUIRED', 'Ask the owner to add this phone or computer under Shop devices first.', 409);
             }
+            (new CountReadiness($this->database, $this->changes))->requirePaused($context, $control, (int)$device['id']);
             $payload = (new ReadinessProof($this->readinessSecret))->decode($token);
             $target = ['control_public_id' => $id, 'device_public_id' => $device['public_id'], 'user_id' => $context->userId,
                 'membership_id' => $context->membershipId, 'generation_uuid' => $control['generation_uuid'],
@@ -435,16 +519,21 @@ class ControlService
             if ($required['decision'] !== null) {
                 throw new ApiException('READINESS_DECISION_CONFLICT', 'This phone or computer has already been marked ready or skipped. To change that choice, cancel this check and start again.', 409);
             }
-            $now = UtcTimestamp::now();
-            $this->database->table('reconciliation_device_acknowledgements')->insert([
-                'tenant_id' => $context->tenantId, 'shop_id' => $context->shopId, 'reconciliation_session_id' => $control['id'],
-                'registered_device_id' => $required['_id'], 'readiness_status' => 'EXCLUDED', 'reason' => $reason,
-                'decided_by_user_id' => $context->userId, 'decided_at' => $now, 'created_at' => $now,
-            ]);
-            $this->record($context, $id, 'reconciliation.device_excluded', $reason, ['device_public_id' => $deviceId]);
+            $this->skip($context, $id, (int)$control['id'], (int)$required['_id'], $deviceId, $reason);
             $this->finish($context, $control);
             return $id;
         });
+    }
+
+    private function skip(ShopContext $context, string $id, int $internal, int $device, string $deviceId, string $reason): void
+    {
+        $now = UtcTimestamp::now();
+        $this->database->table('reconciliation_device_acknowledgements')->insert([
+            'tenant_id' => $context->tenantId, 'shop_id' => $context->shopId, 'reconciliation_session_id' => $internal,
+            'registered_device_id' => $device, 'readiness_status' => 'EXCLUDED', 'reason' => $reason,
+            'decided_by_user_id' => $context->userId, 'decided_at' => $now, 'created_at' => $now,
+        ]);
+        $this->record($context, $id, 'reconciliation.device_excluded', $reason, ['device_public_id' => $deviceId]);
     }
 
     public function note(ShopContext $context, string $id, array $input): string
@@ -504,18 +593,15 @@ class ControlService
                 return $id;
             }
             $this->revision($row, $input);
-            $now = UtcTimestamp::now();
-            $update = $explain ? ['explanation' => $value, 'updated_at' => $now] : [
-                'actual_quantity' => $value,
-                'variance_quantity' => \App\Modules\Inventory\Application\StockCountAmount::difference($value, (string) $row['expected_quantity']),
-                'counted_by_user_id' => $context->userId, 'counted_at' => $now, 'updated_at' => $now,
-            ];
-            $this->database->table('reconciliation_stock_counts')->where('id', $row['id'])->update($update);
             if ($explain) {
+                $this->database->table('reconciliation_stock_counts')->where('id',$row['id'])->update([
+                    'explanation'=>$value,'updated_at'=>UtcTimestamp::now(),
+                ]);
                 $this->staff($context, (int) $control['id'], $context->membershipId, $context->userId, 'REVIEWER');
+                $this->record($context,$id,'reconciliation.stock_explained',$value,['product_public_id'=>$product]);
+            } else {
+                $this->saveStock($context,$id,$row,$value);
             }
-            $this->record($context, $id, $explain ? 'reconciliation.stock_explained' : 'reconciliation.stock_counted',
-                $explain ? $value : 'Physical Stock observation saved.', ['product_public_id' => $product]);
             $this->finish($context, $control);
             return $id;
         });

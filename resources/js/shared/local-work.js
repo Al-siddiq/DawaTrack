@@ -41,7 +41,9 @@ export function localWork(session, current) {
         if (space.remaining === 0) throw Error('This record was not saved. Free space outside the shop app.');
     }
 
-    async function transaction(tables, writing, work) {
+    const transaction = (tables, writing, work) => run(tables, writing, work, false);
+    const exchange = (tables, writing, work) => run(tables, writing, work, true);
+    async function run(tables, writing, work, transport) {
         active();
         if (writing) {
             // Keep a clock rollback recorded even when the business transaction aborts.
@@ -49,7 +51,10 @@ export function localWork(session, current) {
             await capacity();
         }
         try {
-            return await store.transaction('rw', [store.profiles, store.coverage, ...tables], async () => {
+            return await store.transaction('rw', [store.profiles, store.coverage, store.countHolds, ...tables], async () => {
+                if (!transport && await store.countHolds.get(device)) {
+                    throw Error('Shop records are paused on this phone. Check the count online.');
+                }
                 const expired = await readOnly(grant);
                 if (writing && expired) throw Error('Connect to check your access before saving.');
                 const head = await store.coverage.get(profile);
@@ -161,7 +166,7 @@ export function localWork(session, current) {
         return { action: 'bootstrap', token: null, groups: {}, full: true };
     }
 
-    const nextDownload = () => transaction([store.downloads, store.base], false, async (base, expired) => {
+    const nextDownload = () => exchange([store.downloads, store.base], false, async (base, expired) => {
         requireFact(!expired);
         const { action, token } = await progress(base);
         return { action, token };
@@ -173,7 +178,7 @@ export function localWork(session, current) {
     }
 
     async function applyDownload(request, page) {
-        return transaction([store.downloads, store.pages, store.deliveries, store.base, store.outbox, store.overlay, store.counters],
+        return exchange([store.downloads, store.pages, store.deliveries, store.base, store.outbox, store.overlay, store.counters],
             true, async base => {
                 const previous = await progress(base);
                 requireFact(request.action === previous.action && request.token === previous.token);
@@ -184,6 +189,7 @@ export function localWork(session, current) {
                 }
                 if (request.action === 'acknowledge') {
                     requireFact(page.acknowledged === base.cursor);
+                    await store.profiles.update(profile,{ pendingAck:false });
                     await store.coverage.put({ profile, box: await pack({ ...base, ack: false }, 'coverage') });
                     return;
                 }
@@ -225,7 +231,10 @@ export function localWork(session, current) {
                 }
                 const effects = await correlations(page);
                 requireFact(typeof page.view === 'string' && page.view.length === 64);
-                await store.profiles.update(profile, { view: page.view, reviews: page.reviews === true, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
+                if ((page.stock || page.cash) && !await store.countHolds.get(device)) {
+                    await store.countHolds.put({ device, nonce: uuid(), cycle: uuid() });
+                }
+                await store.profiles.update(profile, { device, pendingAck:true, view: page.view, reviews: page.reviews === true, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
                 await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
@@ -253,6 +262,26 @@ export function localWork(session, current) {
             }
         }
         for (const [id, amount] of totals) yield { kind: 'debt', id, amount: decimal(amount, 2) };
+    }
+
+    // Freeze all profiles and inspect every user's sequence in the same transaction as local confirmation.
+    async function pauseForCount(nonce) {
+        return exchange([store.counters, store.outbox, store.deliveries, store.downloads], true, async base => {
+            ready(base);
+            const users = await store.profiles.filter(row => row.device === device || row.id === profile).toArray();
+            const partial = await store.downloads.bulkGet(users.map(row => row.id));
+            if (base.ack || users.some(row => row.pendingAck) || partial.some(Boolean)) {
+                throw Error('Finish each person’s download on this phone first.');
+            }
+            const rows = await store.outbox.where('[device+sequence]').between(
+                [device, Dexie.minKey], [device, Dexie.maxKey]).toArray();
+            const states = await store.deliveries.bulkGet(rows.map(row => row.id));
+            if (states.some(state => !state?.terminal)) throw Error('Ask everyone on this phone to send their saved records first.');
+            const sequence = (await store.counters.get(device)).last;
+            const previous = await store.countHolds.get(device);
+            await store.countHolds.put({ ...previous, device, nonce, cycle: previous?.cycle ?? nonce });
+            return { cursor: base.cursor, generation: base.generation, sequence, pending: 0 };
+        });
     }
 
     async function prepared() {
@@ -420,7 +449,7 @@ export function localWork(session, current) {
     const supported = type => [...movementTypes, 'sale.complete', 'customer.credit_create', 'debt.collect'].includes(type);
     const dispatchTables = [store.outbox, store.leaders, store.deliveries, store.grants];
     async function claim(owner, manual) {
-        return transaction(dispatchTables, false, async base => {
+        return exchange(dispatchTables, false, async base => {
             const now = Date.now();
             const lease = await store.leaders.get(device);
             if (lease && lease.until > now && lease.until <= now + 30000) return { stop: 'busy' };
@@ -431,7 +460,9 @@ export function localWork(session, current) {
                 const saved = await store.deliveries.get(row.id);
                 if (saved?.terminal) continue;
                 if (row.profile !== profile) return { stop: 'other' };
-                requireFact(base && !base.suspended);
+                // A changed control view suspends reads. Only the original grant and
+                // immutable command may travel to the server for a fresh decision.
+                requireFact(base && (!base.suspended || base.marker === grant.marker));
                 const command = await unpack(row, 'command', row.id, row.sequence);
                 requireFact(command.operation_id === row.id && command.device_id === device &&
                     command.generation === base.generation && command.provision_id === profile);
@@ -466,7 +497,7 @@ export function localWork(session, current) {
     }
 
     async function finish(owner, command, result, failure) {
-        return transaction([...dispatchTables, store.overlay], false, async base => {
+        return exchange([...dispatchTables, store.overlay], false, async base => {
             const id = command.operation_id;
             const lease = await store.leaders.get(device);
             requireFact(lease?.owner === owner && lease.id === id);
@@ -545,7 +576,7 @@ export function localWork(session, current) {
 
     // Only the authenticated sender reports an installation count. Never show another profile's records.
     async function reportProgress(post) {
-        const report = await transaction([store.outbox, store.deliveries], false, async (base, expired) => {
+        const report = await exchange([store.outbox, store.deliveries], false, async (base, expired) => {
             if (!base?.reviews || expired || base.suspended || base.marker !== grant.marker) return null;
             const rows = await store.outbox.where('[device+sequence]').between(
                 [device, Dexie.minKey], [device, Dexie.maxKey]).toArray();
@@ -560,7 +591,7 @@ export function localWork(session, current) {
             const batch = ids.slice(offset, offset + 100);
             const { resolved } = await post('progress', { ...facts, ids: batch });
             if (!resolved.length) continue;
-            await transaction([], false, async base => {
+            await exchange([], false, async base => {
                 ready(base);
                 requireFact(base.generation === facts.generation);
                 base.decisions ??= {};
@@ -709,7 +740,7 @@ export function localWork(session, current) {
     }
 
     return {
-        claim, finish, activity, reportProgress, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        pauseForCount, claim, finish, activity, reportProgress, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

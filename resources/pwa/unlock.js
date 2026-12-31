@@ -1,3 +1,6 @@
+import { countBook, showCounts } from '/assets/js/shared/count-sheets.js';
+import { db } from '/assets/js/shared/offline-trust.js';
+const counts = document.querySelector('#counts');
 import { watchStatus } from '/assets/js/shared/sync-status.js';
 import { movements } from '/assets/js/shared/movements.js';
 const movementPanel = document.querySelector('#movements');
@@ -23,6 +26,7 @@ let session, generation = 0, lastActivity;
 function lock() {
     generation++;
     session?.status?.abort();
+    counts.replaceChildren();
     movementPanel.replaceChildren();
     movementPanel.hidden = true;
     trade.replaceChildren();
@@ -101,6 +105,11 @@ async function show() {
     if (idle() || document.hidden) return lock();
     try {
         const expired = await readOnly(active.grant);
+        if (active.counting) {
+            if (expired && !active.expired) lock();
+            return;
+        }
+        if (await db().countHolds.get(active.grant.device)) return lock();
         const saved = active.saved;
         if (session !== active) return;
         if (saved) {
@@ -132,6 +141,19 @@ form.onsubmit = async event => {
         form.hidden = true;
         close.hidden = false;
         document.querySelector('h1').textContent = 'Profile unlocked';
+        if (await db().countHolds.get(result.grant.device)) {
+            result.counting = true;
+            result.expired = await readOnly(result.grant);
+            if (session !== result) return;
+            state.textContent = 'Shop records are paused. Go to Shop devices online to end the pause after counting.';
+            hint.hidden = true;
+            if (result.grant.rights.permissions.includes('reconciliation.count')) {
+                const host = document.createElement('div');
+                await showCounts(host,countBook(result, () => session === result && !document.hidden && !idle()));
+                if (session === result) counts.replaceChildren(host);
+            }
+            return;
+        }
         const saved = await result.work.prepared();
         if (session !== result) return;
         if (saved && navigator.serviceWorker?.controller && location.pathname === '/') {
