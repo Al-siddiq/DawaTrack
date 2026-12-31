@@ -99,11 +99,17 @@ final class MovementRecordingService
     }
 
     /** The sync owner holds authority, Device and receipt locks. Never open a second transaction. */
-    public function submitExpense(ShopContext $context, array $facts, int $device): PublishedChange|string
+    public function submitMovement(ShopContext $context, array $facts, int $device): PublishedChange|string
     {
         if ($this->database->transDepth !== 1) {
-            throw new \LogicException('Expense submission requires the receipt transaction.');
+            throw new \LogicException('Money submission requires the receipt transaction.');
         }
+        $type = match ($facts['type']) {
+            'money.expense' => 'SHOP_EXPENSE',
+            'money.withdraw' => 'OWNER_WITHDRAWAL',
+            'money.introduce' => 'OWNER_INTRODUCTION',
+        };
+        $this->requireActionAuthority($context, $type);
         try {
             $command = ExpenseInput::normalize($facts['payload'] + [
                 'public_id' => $facts['resource_id'], 'occurred_at' => $facts['client_occurred_at'],
@@ -118,7 +124,7 @@ final class MovementRecordingService
         if ($this->database->table('financial_movements')->where('public_id', $command['public_id'])->countAllResults()) {
             return 'FINANCIAL_IDENTITY_CONFLICT';
         }
-        return $this->appendReviewed($context, $command, 'SHOP_EXPENSE', $device, $facts['operation_id']);
+        return $this->appendReviewed($context, $command, $type, $device, $facts['operation_id']);
     }
 
     private function appendReviewed(ShopContext $context, array $command, string $type,

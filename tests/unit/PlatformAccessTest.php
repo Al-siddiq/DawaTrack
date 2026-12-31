@@ -16,7 +16,7 @@ use App\Support\Uuid;
 use CodeIgniter\Database\SQLite3;
 use CodeIgniter\Test\CIUnitTestCase;
 
-// The fixture simulates the MySQL metadata check and removes row-lock syntax only.
+// SQLite emulates selected MySQL metadata and decimal formats. Row-lock concurrency requires MySQL.
 foreach (['Builder', 'Result'] as $component) {
     class_alias('CodeIgniter\\Database\\SQLite3\\' . $component, 'AccessOps' . $component);
 }
@@ -28,6 +28,13 @@ final class AccessOpsConnection extends SQLite3\Connection
         if (str_contains($sql, 'information_schema.REFERENTIAL_CONSTRAINTS')) {
             return parent::execute("SELECT 'fk_audit_events_device' AS CONSTRAINT_NAME");
         }
+        if (str_ends_with($sql, ' new_average')) {
+            $sql = "SELECT printf('%.4f',new_quantity) new_quantity,printf('%.6f',new_average) new_average FROM ($sql)";
+        }
+        if (str_starts_with($sql, 'SELECT CAST(') && str_ends_with($sql, ' value')) {
+            $sql = "SELECT printf('%.4f',value) value FROM ($sql)";
+        }
+        $sql = str_replace(' <=> ', ' IS ', $sql);
         // Match the DECIMAL string representation of MySQL for the small whole-naira fixtures.
         if (str_starts_with($sql, 'SELECT CAST(') && str_ends_with($sql, ' quantity')) {
             $sql = "SELECT printf('%.4f'," . substr($sql, 7, -9) . ') quantity';
@@ -280,7 +287,137 @@ final class PlatformAccessTest extends CIUnitTestCase
         $service = new \App\Modules\Sync\Application\OperationExchange($db, $audit, $changes,
             new \App\Modules\FinancialMovement\Application\MovementRecordingService($db, $access, $audit, $changes, $request),
             new \App\Modules\Sync\Application\TradingOperations($db, $access, $audit, $changes, $request));
-        return [$db, $context, $proof, $trust, $service];
+        return [$db, $context, $proof, $trust, $service, $audit, $changes, $request];
+    }
+
+    public function testOfflineMovements(): void
+    {
+        [$db, $context, $proof, $trust, $service, $audit, $changes, $request] = $this->exchangeFixture();
+        $db->query("INSERT INTO membership_permission_grants VALUES (3,1,'inventory.intake',NULL),(3,1,'inventory.adjust',NULL)");
+        $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN id');
+        $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN cutoff_at');
+        $db->query('ALTER TABLE reconciliation_sessions ADD COLUMN finalized_at');
+        $db->query("INSERT INTO reconciliation_sessions (id,tenant_id,shop_id,scope,control_kind,status)
+            VALUES (1,1,2,'CASH','OPENING','FINALIZED')");
+        $db->query('DROP TABLE stock_positions');
+        foreach ([
+            'stock_positions' => 'product_id,expected_quantity,cost_basis_state,average_unit_cost,last_movement_id,version,updated_at',
+            'stock_movements' => 'public_id,product_id,stock_position_id,movement_type,quantity_delta,unit_cost_basis,
+                quantity_before,quantity_after,average_cost_before,average_cost_after,source_kind,stock_intake_item_id,
+                occurred_at,posted_at,created_by_user_id,correlation_id,created_at,reason_code,reason_text',
+            'stock_intakes' => 'public_id,intake_kind,status,reference,notes,occurred_at,device_local_offset_minutes,created_by_user_id,
+                created_at,updated_at,posted_at,posted_by_user_id,correlation_id,replacement_for_intake_id',
+            'stock_intake_items' => 'public_id,stock_intake_id,product_id,quantity,unit_cost,line_cost_amount,line_number,created_at,updated_at',
+        ] as $table => $columns) {
+            $db->query("CREATE TABLE $table (id INTEGER PRIMARY KEY,tenant_id,shop_id,$columns)");
+        }
+        $products = [2 => Uuid::v4(), 3 => Uuid::v4()];
+        foreach ($products as $id => $public) {
+            $db->query("UPDATE products SET public_id=?,unit_name='bag',updated_at='v1' WHERE id=?", [$public, $id]);
+            $db->query("INSERT INTO stock_positions VALUES (?,1,2,?,'2.0000','VALID','100.000000',NULL,1,NULL)", [$id,$id]);
+        }
+        $config = config('Encryption');
+        $original = $config->key;
+        try {
+            $config->key = random_bytes(32);
+            $grant = $trust->issue($context, $proof, null);
+            $generation = $db->table('sync_generations')->get()->getRowArray()['generation_uuid'];
+            $message = static function ($n, $type, $payload) use (&$grant, $generation) {
+                $cmd = ['protocol' => 1, 'version' => 1, 'operation_id' => Uuid::v4(), 'resource_id' => Uuid::v4(),
+                    'device_id' => $grant['device'], 'provision_id' => $grant['id'], 'provision_version' => $grant['version'],
+                    'generation' => $generation, 'client_sequence' => (string) $n, 'device_local_offset_minutes' => 60,
+                    'client_occurred_at' => $grant['server_time'], 'depends_on' => [], 'type' => $type, 'payload' => $payload];
+                return \App\Modules\Sync\Domain\OperationEnvelope::read(json_encode(['command'=>$cmd, 'grant_evidence'=>$grant['evidence']]));
+            };
+            $send = fn ($msg) => $service->run($context, $proof, $msg, false);
+            $stock = ['product_public_id'=>$products[2], 'observed_unit'=>'bag', 'observed_version'=>'v1', 'quantity'=>'2.0000'];
+            $delivery = ['intake_kind'=>'RECEIPT', 'items'=>[
+                $stock + ['line_number'=>1, 'unit_cost'=>'200.000000'],
+                ['product_public_id'=>$products[3], 'line_number'=>2, 'unit_cost'=>'300.000000'] + $stock,
+            ]];
+            $this->rejects(fn () => $message(1, 'intake.receive', ['intake_kind'=>'OPENING'] + $delivery), 422);
+            $bad = $delivery;
+            $bad['items'][1]['observed_unit'] = 'carton';
+            self::assertSame('PRODUCT_CHANGED', $send($message(1, 'intake.receive', $bad))['code']);
+            foreach (['stock_intakes','stock_intake_items','stock_movements'] as $table) {
+                self::assertSame(0, $db->table($table)->countAllResults());
+            }
+            $entry = $message(2, 'intake.receive', $delivery);
+            // Fail after the first product was written, then retry the unchanged command.
+            $db->query("CREATE TRIGGER fail_second BEFORE INSERT ON stock_movements WHEN NEW.product_id=3
+                BEGIN SELECT RAISE(ABORT,'second product'); END");
+            try {
+                $send($entry);
+                self::fail('Both products must roll back.');
+            } catch (\CodeIgniter\Database\Exceptions\DatabaseException|\SQLite3Exception $error) {
+                self::assertStringContainsString('second product', $error->getMessage());
+            }
+            $db->resetTransStatus();
+            $db->query('DROP TRIGGER fail_second');
+            self::assertSame(0, $db->table('stock_movements')->countAllResults());
+            self::assertSame(0, $db->table('stock_intakes')->countAllResults());
+            self::assertSame('2.0000', $db->table('stock_positions')->where('id', 2)->get()->getRowArray()['expected_quantity']);
+            self::assertSame(1, $db->table('sync_receipts')->countAllResults());
+            $result = $send($entry);
+            self::assertSame('ACCEPTED', $result['state'], $result['code']);
+            self::assertSame($result, $send($entry));
+            self::assertSame($db->table('stock_intakes')->get()->getRowArray()['public_id'], $result['stock_intake_public_id']);
+            self::assertSame(2, $db->table('stock_movements')->countAllResults());
+            self::assertSame(5, $db->table('sync_changes')->where('caused_by_operation_id', $entry->command['operation_id'])->countAllResults());
+            self::assertSame(1, $db->table('audit_events')->where('action_code', 'stock_intake.posted')->countAllResults());
+            $position = fn () => $db->table('stock_positions')->where('id', 2)->get()->getRowArray();
+            self::assertSame('4.0000', $position()['expected_quantity']);
+            self::assertSame('150.000000', $position()['average_unit_cost']);
+            $remove = fn ($n, $type) => $message($n, 'stock.remove', $stock + ['reason'=>'Test removal', 'movement_type'=>$type]);
+            foreach (['CORRECTION','MISSING_LOSS'] as $type) $this->rejects(fn () => $remove(3, $type), 422);
+            foreach (['DAMAGED','EXPIRED','OWNER_WITHDRAWAL'] as $i => $type) {
+                $cmd = $remove($i + 3, $type);
+                $receipt = $send($cmd);
+                self::assertSame($receipt, $send($cmd));
+                self::assertSame('-2.0000', $db->table('stock_movements')->where('public_id', $receipt['stock_movement_public_id'])
+                    ->get()->getRowArray()['quantity_delta']);
+            }
+            self::assertSame('RETAINED', $position()['cost_basis_state']);
+            self::assertSame(0, $db->table('financial_movements')->countAllResults());
+            $db->query("INSERT INTO reconciliation_sessions (id,tenant_id,shop_id,scope,status) VALUES (2,1,2,'STOCK','COUNTING')");
+            self::assertSame('STOCK_CONTROL_ACTIVE', $send($remove(6, 'DAMAGED'))['code']);
+            $cash = ['channel'=>'CASH','amount'=>'25.10','description'=>'Transport'];
+            $staff = $message(7, 'money.withdraw', $cash);
+            $this->rejects(fn () => $send($staff), 403);
+            $db->query("UPDATE tenant_memberships SET role='PRIMARY_OWNER' WHERE id=3");
+            $this->rejects(fn () => $send($staff), 403);
+            $grant = $trust->issue($context, $proof, $grant['id']);
+            $withdraw = $message(7, 'money.withdraw', $cash);
+            self::assertSame('POSTED', $send($withdraw)['code']);
+            self::assertSame('POSTED', $send($withdraw)['code']);
+            $db->query("UPDATE reconciliation_sessions SET scope='CASH' WHERE id=2");
+            self::assertSame('CASH_CONTROL_ACTIVE', $send($message(8, 'money.introduce', $cash))['code']);
+            $transfer = $message(9, 'money.introduce', ['channel'=>'TRANSFER'] + $cash);
+            self::assertSame('POSTED', $send($transfer)['code']);
+            self::assertSame(['OWNER_WITHDRAWAL'=>'-25.10','OWNER_INTRODUCTION'=>'25.10'],
+                array_column($db->table('financial_movements')->orderBy('rowid')->get()->getResultArray(), 'amount_delta', 'movement_type'));
+            $db->query("UPDATE tenant_memberships SET role='STAFF' WHERE id=3");
+            $this->rejects(fn () => $send($transfer), 403);
+
+            // Compare the established online delivery and manual path on a separate synthetic position.
+            $other = Uuid::v4();
+            $db->query("UPDATE products SET public_id=?,unit_name='bag' WHERE id=4", [$other]);
+            $db->query("INSERT INTO stock_positions VALUES (4,1,2,4,'2.0000','VALID','100.000000',NULL,1,NULL)");
+            $drafts = new \App\Modules\Inventory\Application\IntakeDraftService($db, $audit);
+            $id = $drafts->create($context, ['intake_kind'=>'RECEIPT']);
+            $drafts->addItem($context, $id, ['product_public_id'=>$other, 'quantity'=>'2', 'unit_cost'=>'200', 'line_number'=>1]);
+            (new \App\Modules\Inventory\Application\IntakePostingService($db, $audit, $changes, $request))->post($context, $id);
+            $manual = new \App\Modules\Inventory\Application\ManualMovementService($db, $audit, $changes, $request);
+            foreach (['DAMAGED','EXPIRED','OWNER_WITHDRAWAL'] as $type) {
+                $manual->record($context, ['product_public_id'=>$other, 'quantity'=>'2', 'movement_type'=>$type, 'reason'=>'Test removal']);
+            }
+            $online = $db->table('stock_positions')->where('id', 4)->get()->getRowArray();
+            foreach (['expected_quantity','cost_basis_state','average_unit_cost','version'] as $field) {
+                self::assertSame($position()[$field], $online[$field]);
+            }
+        } finally {
+            $config->key = $original;
+        }
     }
 
     public function testOfflineCreditChain(): void

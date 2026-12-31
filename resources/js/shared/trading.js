@@ -1,6 +1,6 @@
 import { decimal, effects, requireFact, units } from './working-balances.js';
 
-function field(root, title, options, value = '') {
+export function field(root, title, options, value = '') {
     const label = document.createElement('label');
     label.className = 'd-block mb-2';
     label.textContent = title;
@@ -16,7 +16,7 @@ function field(root, title, options, value = '') {
     return el;
 }
 
-function number(text, scale = 2) {
+export function number(text, scale = 2) {
     const [whole, fraction = ''] = text.trim().split('.');
     requireFact(/^\d+(\.\d+)?$/.test(text.trim()));
     const fixed = whole + '.' + fraction.padEnd(scale, '0');

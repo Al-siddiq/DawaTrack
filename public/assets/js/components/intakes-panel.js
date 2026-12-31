@@ -1,3 +1,4 @@
+import { LocalTrading } from './local-trading.js';
 import { useNavigationGuard } from '../shared/workspace-navigation.js';
 import { apiRequest } from '../api/http-client.js';
 import { UiBadge, UiLoading, UiRecordList, UiAccordion, UiStatusPanel, useUiList } from './ui/index.js';
@@ -5,7 +6,7 @@ import { field, action, submit, feedback, pager, money } from './commercial-ui.j
 import { useTradingConfirm, selectField, facts, stateLabel, note, fieldSummary } from './trading-ui.js';
 const { h, ref, computed, onMounted, onUnmounted } = window.Vue;
 export const IntakesPanel = {
-    props: { intakes: Object, inventory: Object, readOnly: Boolean },
+    props: { recoveryScope: String, intakes: Object, inventory: Object, readOnly: Boolean },
     setup(props) {
         const confirmation = useTradingConfirm(), online = ref(navigator.onLine), search = ref(''), checked = ref(false);
         const connection = () => { online.value = navigator.onLine; };
@@ -56,6 +57,8 @@ export const IntakesPanel = {
             const i = props.intakes, row = i.current;
             const writable = row?.status === 'DRAFT' && i.canWrite;
             return h('section', { class: 'trading-screen ui-scope' }, [
+                !props.readOnly && !row && !i.header.intake_kind &&
+                    h(LocalTrading, { key: props.recoveryScope, scope: props.recoveryScope, movement: 'intake.receive' }),
                 h('div', { class: 'trading-task-header' }, [h('div', [h('h2', 'Stock deliveries'), h('p', 'Add stock, check the items and save the delivery.')]), !row && !i.header.intake_kind && i.canWrite && h('div', { class: 'ui-actions' }, [action('Add stock delivery', () => i.newDraft('RECEIPT'), blocked.value, 'btn-primary', { icon: 'add' }), action('Record starting stock', () => i.newDraft('OPENING'), blocked.value, 'btn-outline-primary', { icon: 'stock' })])]),
                 h(UiStatusPanel, { state: !online.value ? 'offline' : props.readOnly ? 'readonly' : 'ready' }), ...feedback(i.error, i.notice), ...feedback(props.inventory.error, props.inventory.notice), confirmation.render(), i.uncertain && h(UiStatusPanel, { state: 'unknown', message: 'We could not confirm whether the delivery was saved. Check this same delivery before making another change.', checking: i.loading, canCheck: online.value && !busy.value, onCheckStatus: () => i.open(row) }), i.loading && h(UiLoading, { label: 'Loading stock deliveries…' }),
                 row ? h('article', { class: 'trading-stack' }, [h('div', { class: 'trading-task-header' }, [h('h2', kind(row.intake_kind)), h(UiBadge, { label: stateLabel(row.status), severity: row.status === 'DRAFT' ? 'warning' : 'success' }), action('Back to deliveries', guard(i.close), busy.value)]), facts([['Reference', row.reference || 'Not provided'], ['Delivery time (UTC)', row.occurred_at]]), h('p', { class: 'trading-record-meta' }, `Delivery number: ${row.public_id}`),

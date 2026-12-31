@@ -1,3 +1,4 @@
+import { LocalTrading } from './local-trading.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, money, message, has, pager } from './commercial-ui.js';
 import { facts, selectField, fieldSummary, useTradingConfirm } from './trading-ui.js';
@@ -213,11 +214,13 @@ export const FinancialMovementsPanel = {
                     ? [action('View linked correction history', () => go(`#financial-movements/history/${r.public_id}`), busy.value, 'btn-outline-primary', { icon: 'activity' })] : [])]);
         }
         return () => h('section', { class: 'workspace commercial-workspace trading-screen ui-scope', 'aria-busy': busy.value || saving.value }, [
+                !props.readOnly && route.value.kind === 'history' && view.value &&
+                    h(LocalTrading, { key: props.recoveryScope, scope: props.recoveryScope, movement: 'money' }),
             h('h2', { ref: heading, tabindex: '-1' }, route.value.kind === 'new' ? config.value.title : route.value.kind === 'detail' ? 'Saved money record' : 'Money movements'),
             route.value.kind !== 'history' && action('Back', () => confirmation.guard(() => go(route.value.kind === 'correction' ? `#financial-movements/record/${route.value.source}` : '#financial-movements')), busy.value || saving.value, 'btn-outline-primary', { icon: 'back' }),
             ...confirmation.render(),
             !view.value ? h(UiInformationPanel, { severity: 'warning', message: 'You are not allowed to view money movements. Ask your shop owner for help.' }) : [
-                !online.value && h(UiInformationPanel, { severity: 'warning', message: 'You are offline. Connect before reviewing or saving a money record. Nothing is queued.' }),
+                !online.value && h(UiInformationPanel, { severity: 'warning', message: 'You are offline. This online form cannot save money records.' }),
                 error.value && h(UiAlert, { severity: 'error', message: error.value, persistent: true }),
                 fieldSummary(validation.value, { amount: 'expense-amount', description: 'expense-description', channel: 'expense-channel', external_reference: 'expense-reference', occurred_at: 'expense-happened', from_date: 'expense-from', to_date: 'expense-to' }),
                 (busy.value || saving.value) && h(UiLoading, { label: saving.value ? 'Saving money record…' : 'Loading money records…' }),

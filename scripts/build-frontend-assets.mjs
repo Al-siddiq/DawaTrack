@@ -59,7 +59,7 @@ for (const name of ['locked.html', 'locked.css', 'unlock.js', 'pwa-192.png', 'pw
     shell[url] = 'sha256-' + digest(bytes);
 }
 for (const url of ['/assets/vendor/dexie/dexie.min.js', '/assets/js/shared/offline-trust.js',
-    '/assets/js/shared/local-work.js', '/assets/js/shared/working-balances.js', '/assets/js/shared/trading.js']) {
+    '/assets/js/shared/local-work.js', '/assets/js/shared/working-balances.js', '/assets/js/shared/trading.js', '/assets/js/shared/movements.js']) {
     shell[url] = 'sha256-' + digest(fs.readFileSync(at('public', url)));
 }
 const worker = fs.readFileSync(at('resources/pwa/service-worker.js'), 'utf8');
