@@ -129,3 +129,7 @@ No new role. C06 requires financial.view and financial.record in both original g
 ## Phase 10 WP7
 
 The [trading pilot](../Phase-10/WP7_Verification.md) reuses existing rights. The original provision and current membership must allow sale.view and sale.record for sales. A price difference requires sale.price_override at both points. A new customer also needs customer.view and customer.manage, with customer.private for optional phone or notes. Collection requires customer.view, debt.view and debt.payment.record, plus debt.payment.allocate for explicit allocation. No new grants or administrative shortcuts. Product selection uses the authorised inventory download. Cash and stock controls still apply.
+
+## Phase 10 WP8
+
+No new permissions. The [movement pilot](../Phase-10/WP8_Contract.md) requires inventory.view for the saved product selector, inventory.intake for receipts and inventory.adjust for damaged, expired or owner stock use. Money requires financial.view and financial.record. Owner money actions require Primary Owner in the original grant and locked current membership. Blind controls continue to suppress affected local projections. The summary omits costs and private explanations.

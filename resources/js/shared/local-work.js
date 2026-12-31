@@ -115,6 +115,7 @@ export function localWork(session, current) {
         }
         if (input.token) {
             meta.trading = input.trading === true;
+            meta.movements = input.movements === true;
             meta.token = input.token;
             meta.ack = true;
             await store.base.add({ profile, kind: 'branding', id: profile,
@@ -222,7 +223,7 @@ export function localWork(session, current) {
                 }
                 const effects = await correlations(page);
                 requireFact(typeof page.view === 'string' && page.view.length === 64);
-                await store.profiles.update(profile, { view: page.view, trading: page.trading === true, refreshRequired: false });
+                await store.profiles.update(profile, { view: page.view, trading: page.trading === true, movements: page.movements === true, refreshRequired: false });
                 await install({ ...page, full, groups, ...effects, rows: stagedRows(groups) }, base);
                 await clearStage();
             });
@@ -264,7 +265,7 @@ export function localWork(session, current) {
                 kinds.push('customer');
                 if (has('debt.view')) kinds.push('bill');
             }
-            return { kinds, trading: base.trading, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
+            return { kinds, trading: base.trading, movements: base.movements, branding: await unpack(brand, 'base', 'branding', profile), readOnly: expired,
                 asOf: base.asOf, pendingAck: base.ack };
         });
     }
@@ -363,6 +364,9 @@ export function localWork(session, current) {
                 if (entry.type === 'sale.complete') {
                     payload.items.forEach((line, index) => Object.assign(line, { public_id: uuid(), line_number: index + 1 }));
                 }
+                if (base.token && movementTypes.includes(entry.type) && entry.type !== 'money.expense') {
+                    requireFact(base.movements && !base.ack);
+                }
                 if (entry.type === 'intake.receive') {
                     payload.items.forEach((line, index) => { line.line_number = index + 1; });
                 }
@@ -410,7 +414,8 @@ export function localWork(session, current) {
     }
 
     // Leadership is short-lived. A lost tab leaves the next owner an outcome lookup, never a new ID.
-    const supported = type => ['money.expense', 'sale.complete', 'customer.credit_create', 'debt.collect'].includes(type);
+    const movementTypes = ['intake.receive', 'stock.remove', 'money.expense', 'money.withdraw', 'money.introduce'];
+    const supported = type => [...movementTypes, 'sale.complete', 'customer.credit_create', 'debt.collect'].includes(type);
     const dispatchTables = [store.outbox, store.leaders, store.deliveries, store.grants];
     async function claim(owner, manual) {
         return transaction(dispatchTables, false, async base => {
@@ -474,6 +479,8 @@ export function localWork(session, current) {
                 requireFact(result.operation_id === id && ['ACCEPTED', 'REJECTED', 'NEEDS_ATTENTION'].includes(result.state));
                 if (result.state === 'ACCEPTED') {
                     requireFact(result.resource_id === command.resource_id && /^[1-9]\d*$/.test(result.change_sequence));
+                    if (command.type === 'intake.receive') requireFact(uuidV4(result.stock_intake_public_id));
+                    if (command.type === 'stock.remove') requireFact(uuidV4(result.stock_movement_public_id));
                 } else if (base && !base.suspended && base.marker === grant.marker) {
                     base.excluded = [...new Set([...base.excluded, id])];
                     await store.coverage.put({ profile, box: await pack(base, 'coverage') });
@@ -494,6 +501,33 @@ export function localWork(session, current) {
             validate(await unpack(rowCommand, 'command', id, rowCommand.sequence), base);
             const row = await store.deliveries.get(id);
             return row?.terminal ? unpack(row, 'receipt', id) : null;
+        });
+    }
+
+    // Return only the projection. Costs, reasons and other free text stay in the encrypted command.
+    async function movementHistory() {
+        return transaction([store.outbox, store.deliveries], false, async (base, expired) => {
+            ready(base);
+            requireFact(base.movements && !base.ack && !expired);
+            const types = movementTypes.filter(type => permitted(type, rights, base) &&
+                (type.startsWith('money.') || has('inventory.view')));
+            const rows = [];
+            for (const row of await store.outbox.where('profile').equals(profile).toArray()) {
+                const command = await unpack(row, 'command', row.id, row.sequence);
+                if (!types.includes(command.type)) continue;
+                const delivery = await store.deliveries.get(row.id);
+                const result = delivery?.terminal ? await unpack(delivery, 'receipt', row.id) : null;
+                const { type, payload, client_occurred_at } = command;
+                const stock = type === 'intake.receive' ? payload.items : type === 'stock.remove' ? [payload] : [];
+                rows.push({ id: row.id, sequence: row.sequence, type, time: client_occurred_at,
+                    state: result?.state, reference: result?.stock_intake_public_id ??
+                        result?.stock_movement_public_id ?? result?.resource_id,
+                    channel: payload.channel, amount: payload.amount, reason: payload.movement_type,
+                    stock: stock.map(({ product_public_id, quantity, observed_unit }) =>
+                        ({ product_public_id, quantity, observed_unit })) });
+            }
+            rows.sort((a, b) => BigInt(a.sequence) > BigInt(b.sequence) ? -1 : 1);
+            return { types, rows };
         });
     }
 
@@ -596,7 +630,7 @@ export function localWork(session, current) {
     }
 
     return {
-        claim, finish, receipt, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
+        claim, finish, receipt, movementHistory, tradeHistory, saveDraft, readDraft, confirm, balance, replaceBase, nextDownload, applyDownload, prepared, records,
         rebuild: () => transaction([store.overlay, store.outbox], false, rebuildInside),
     };
 }

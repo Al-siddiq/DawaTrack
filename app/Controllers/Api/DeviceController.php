@@ -89,19 +89,30 @@ final class DeviceController extends CommercialController
             && filter_var(env('offline.tradingPilot', false), FILTER_VALIDATE_BOOLEAN);
     }
 
+    private function movementPilot(): bool
+    {
+        return in_array(ENVIRONMENT, ['development', 'testing'], true)
+            && filter_var(env('offline.movementPilot', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
     public function exchange(string $action)
     {
         return $this->execute(function ($context) use ($action) {
-            if (!$this->expensePilot() && !$this->tradingPilot()) {
+            if (!$this->expensePilot() && !$this->tradingPilot() && !$this->movementPilot()) {
                 throw new ApiException('UNSUPPORTED_COMMAND', 'This shop still needs internet to record transactions.', 409);
             }
             $message = \App\Modules\Sync\Domain\OperationEnvelope::read($this->request->getBody());
             $db = db_connect();
-            $expense = $message->command['type'] === 'money.expense';
-            if (!($expense ? $this->expensePilot() : $this->tradingPilot())) {
+            $type = $message->command['type'];
+            $allowed = match ($type) {
+                'money.expense' => $this->expensePilot() || $this->movementPilot(),
+                'money.withdraw', 'money.introduce', 'intake.receive', 'stock.remove' => $this->movementPilot(),
+                default => $this->tradingPilot(),
+            };
+            if (!$allowed) {
                 throw new ApiException('UNSUPPORTED_COMMAND', 'This type of record is unavailable here.', 409);
             }
-            if ($expense) (new \App\Modules\FinancialMovement\Infrastructure\FinancialMovementSchema($db))->requireReady();
+            if (str_starts_with($type, 'money.')) (new \App\Modules\FinancialMovement\Infrastructure\FinancialMovementSchema($db))->requireReady();
             $audit = Services::auditService();
             $changes = Services::changeSequenceService();
             $participant = new \App\Modules\FinancialMovement\Application\MovementRecordingService(
@@ -118,7 +129,10 @@ final class DeviceController extends CommercialController
         return $this->execute(function ($context) use ($action) {
             $service = new ShopDownload(db_connect(), $this->access(), $this->trust(), Services::changeSequenceService());
             $page = $service->run($context, $this->proof(), $action, $this->input());
-            if (!empty($page['complete'])) $page['trading'] = $this->tradingPilot();
+            if (!empty($page['complete'])) {
+                $page['trading'] = $this->tradingPilot();
+                $page['movements'] = $this->movementPilot();
+            }
             return $this->ok($page);
         });
     }

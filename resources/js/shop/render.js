@@ -221,10 +221,11 @@ export function render(_ctx, _cache) {
                 (_ctx.page==='intakes' && _ctx.context.capabilities.view_inventory)
                   ? (_openBlock(), _createBlock(_component_intakes_panel, {
                       key: 14,
+                      "recovery-scope": _ctx.context.current_user?.recovery_scope||'',
                       intakes: _ctx.intakes,
                       inventory: _ctx.inventoryActions,
                       "read-only": _ctx.readOnly
-                    }, null, 8 /* PROPS */, ["intakes", "inventory", "read-only"]))
+                    }, null, 8 /* PROPS */, ["recovery-scope", "intakes", "inventory", "read-only"]))
                   : _createCommentVNode("v-if", true),
                 (_ctx.page==='products' && _ctx.context.capabilities.view_inventory)
                   ? (_openBlock(), _createBlock(_component_products_panel, {

@@ -63,6 +63,23 @@ final class IntakeDraftService
         return $publicId;
     }
 
+    /** The receipt exchange owns the transaction. Only ordinary deliveries are supported. */
+    public function receiveDraft(ShopContext $context, array $command): string
+    {
+        if ($this->database->transDepth !== 1 || $command['payload']['intake_kind'] !== 'RECEIPT') {
+            throw new \LogicException('Expected a delivery in a receipt transaction.');
+        }
+        $payload = $command['payload'];
+        $id = $this->create($context, $payload + [
+            'occurred_at' => $command['client_occurred_at'],
+            'device_local_offset_minutes' => $command['device_local_offset_minutes'],
+        ]);
+        foreach ($payload['items'] as $line) {
+            $this->addItemLocked($context, $id, $line);
+        }
+        return $id;
+    }
+
     /** @param array<string,mixed> $input */
     private function updateHeaderLocked(
         ShopContext $context,

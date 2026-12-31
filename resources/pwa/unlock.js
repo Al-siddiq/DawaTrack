@@ -1,3 +1,5 @@
+import { movements } from '/assets/js/shared/movements.js';
+const movementPanel = document.querySelector('#movements');
 import { trading } from '/assets/js/shared/trading.js';
 const trade = document.querySelector('#trading');
 const hint = document.querySelector('.hint');
@@ -19,6 +21,8 @@ let session, generation = 0, lastActivity;
 
 function lock() {
     generation++;
+    movementPanel.replaceChildren();
+    movementPanel.hidden = true;
     trade.replaceChildren();
     trade.hidden = true;
     hint.hidden = false;
@@ -98,8 +102,8 @@ async function show() {
         const saved = active.saved;
         if (session !== active) return;
         if (saved) {
-            if (expired) { trade.replaceChildren(); trade.hidden = true; }
-            state.textContent = (trade.hidden ? 'View only. Saved ' : 'Saved ') + new Date(saved.asOf).toLocaleString() +
+            if (expired && (!trade.hidden || !movementPanel.hidden)) return lock();
+            state.textContent = (trade.hidden && movementPanel.hidden ? 'View only. Saved ' : 'Saved ') + new Date(saved.asOf).toLocaleString() +
                 '. Records may have changed.' + (saved.pendingAck ? ' Connect to confirm the download.' : '') +
                 (expired ? ' Check your access online.' : '');
             return;
@@ -138,6 +142,13 @@ form.onsubmit = async event => {
             }
             panel.hidden = !kind.options.length;
             if (!panel.hidden) await browse(false);
+            if (saved.movements && !saved.readOnly && !saved.pendingAck && session === result) {
+                const host = document.createElement('div');
+                movementPanel.replaceChildren(host);
+                movementPanel.hidden = false;
+                hint.hidden = true;
+                await movements(host, result, () => panel.hidden ? null : browse(false));
+            }
             if (saved.trading && !saved.readOnly && !saved.pendingAck && session === result) {
                 const host = document.createElement('div');
                 trade.replaceChildren(host);

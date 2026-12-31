@@ -25,7 +25,7 @@ final readonly class OperationEnvelope
         $input = json_decode($raw, false, 8);
         self::check(is_object($input) && is_object($input->command ?? null) && is_object($input->command->payload ?? null));
         $cmd = (array) $input->command;
-        if (($cmd['type'] ?? '') === 'money.expense') self::check(strlen($raw) <= 32768);
+        if (in_array($cmd['type'] ?? '', ['money.expense','money.withdraw','money.introduce'], true)) self::check(strlen($raw) <= 32768);
         $payload = (array) $cmd['payload'];
         // Count object keys before decoding can hide duplicates, including escaped aliases.
         preg_match_all('~"(?:[^"\\\\]++|\\\\.)*+"\s*:?~s', $raw, $tokens);
@@ -91,6 +91,28 @@ final readonly class OperationEnvelope
     private static function payload(array $cmd, array $p): void
     {
         switch ($cmd['type']) {
+            case 'intake.receive':
+                self::shape($p, ['intake_kind','items'], ['reference','notes']);
+                self::check($p['intake_kind'] === 'RECEIPT' && is_array($p['items']) && count($p['items']) >= 1 && count($p['items']) <= 200);
+                foreach (['reference','notes'] as $key) {
+                    if (array_key_exists($key, $p)) self::check(is_string($p[$key]));
+                }
+                foreach ($p['items'] as $i => $item) {
+                    self::check(is_object($item));
+                    $line = (array) $item;
+                    self::shape($line, ['line_number','product_public_id','observed_unit','quantity','unit_cost'], ['observed_version']);
+                    self::check($line['line_number'] === $i + 1 && is_string($line['unit_cost'])
+                        && preg_match('/^(0|[1-9][0-9]{0,12})\.[0-9]{6}$/D', $line['unit_cost']));
+                    self::stock($line);
+                }
+                break;
+            case 'stock.remove':
+                self::shape($p, ['movement_type','product_public_id','observed_unit','quantity','reason'], ['observed_version']);
+                self::check(in_array($p['movement_type'], ['DAMAGED','EXPIRED','OWNER_WITHDRAWAL'], true) && is_string($p['reason']));
+                self::stock($p);
+                break;
+            case 'money.withdraw':
+            case 'money.introduce':
             case 'money.expense':
                 ExpenseEnvelope::validate($p);
                 break;
@@ -151,6 +173,14 @@ final readonly class OperationEnvelope
         }
     }
 
+    private static function stock(array $line): void
+    {
+        DeviceInput::uuid($line['product_public_id']);
+        self::check(is_string($line['observed_unit']) && trim($line['observed_unit']) !== '');
+        if (array_key_exists('observed_version', $line)) self::check(is_string($line['observed_version']));
+        self::check(is_string($line['quantity']) && preg_match('/^(0|[1-9][0-9]{0,14})\.[0-9]{4}$/D', $line['quantity']));
+    }
+
     private static function keys(mixed $value): int
     {
         if (!is_object($value) && !is_array($value)) return 0;
@@ -171,7 +201,9 @@ final readonly class OperationEnvelope
     {
         $p = $this->command['payload'];
         return match ($this->command['type']) {
-            'money.expense' => ['financial.view','financial.record'],
+            'intake.receive' => ['inventory.intake'],
+            'stock.remove' => ['inventory.adjust'],
+            'money.withdraw', 'money.introduce', 'money.expense' => ['financial.view','financial.record'],
             'customer.credit_create' => ['customer.view','customer.manage','sale.view','sale.record',
                 ...((isset($p['phone']) || isset($p['notes'])) ? ['customer.private'] : [])],
             'sale.complete' => ['sale.view','sale.record'],

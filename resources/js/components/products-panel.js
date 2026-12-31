@@ -1,3 +1,4 @@
+import { LocalTrading } from './local-trading.js';
 import { UiBadge, UiLoading, UiRecordList, UiSheet, UiAccordion, UiStatusPanel } from './ui/index.js';
 import { field, action, submit, feedback, pager, money } from './commercial-ui.js';
 import { useTradingConfirm, selectField, facts, stateLabel, note, fieldSummary } from './trading-ui.js';
@@ -63,6 +64,8 @@ export const ProductsPanel = {
         return () => {
             const p = props.products;
             return h('section', { class: 'trading-screen ui-scope', 'aria-busy': busy.value }, [
+                !props.readOnly && !p.editing && !p.selected &&
+                    h(LocalTrading, { key: props.context?.current_user?.recovery_scope, scope: props.context?.current_user?.recovery_scope, movement: 'stock.remove' }),
                 h('div', { class: 'trading-task-header' }, [h('div', [h('h2', 'Products and stock'), h('p', 'Find a product, check what is left or record a stock change.')]), !p.selected && !p.editing && p.canManage && action('Add product', () => p.beginCreate(), blocked.value, 'btn-primary')]),
                 h(UiStatusPanel, { state: !online.value ? 'offline' : props.readOnly ? 'readonly' : 'ready' }), ...feedback(p.error, p.notice), ...feedback(props.inventory.error, props.inventory.notice), confirmation.render(),
                 p.loading && h(UiLoading, { label: 'Loading products and stock…' }),

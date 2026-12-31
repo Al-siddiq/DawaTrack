@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Libraries\Http\RequestContext;
 use App\Modules\Audit\Application\AuditService;
 use App\Modules\CustomerDebt\Application\{CustomerService, DebtPaymentService};
+use App\Modules\Inventory\Application\{IntakePostingService, ManualMovementService};
 use App\Modules\Sales\Application\{CommercialAccess, CommercialDecimal, SaleMoney, SalePostingService};
 use App\Modules\Sync\Domain\OperationEnvelope;
 use App\Modules\TenantShop\Infrastructure\ShopContext;
@@ -27,6 +28,12 @@ final class TradingOperations
     {
         $cmd = $message->command;
         $p = $cmd['payload'];
+        if (in_array($cmd['type'], ['intake.receive','stock.remove'], true)) {
+            $inventory = $cmd['type'] === 'intake.receive'
+                ? new IntakePostingService($this->db, $this->audit, $this->changes, $this->request)
+                : new ManualMovementService($this->db, $this->audit, $this->changes, $this->request);
+            return $inventory->submit($c, $cmd, $device);
+        }
         if ($cmd['type'] === 'debt.collect') {
             foreach (['allocations', 'reviewed_bills'] as $key) {
                 foreach ($p[$key] as $i => $bill) {

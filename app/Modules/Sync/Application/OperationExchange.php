@@ -62,13 +62,17 @@ final class OperationExchange
     private function locked(ShopContext $c, ?string $cookie, OperationEnvelope $msg, bool $lookup): array|ApiException
     {
         $cmd = $msg->command;
-        [, $plan] = (new ControlScopeGuard($this->db))->lockForExchange($c, $msg->permissions());
+        [$member, $plan] = (new ControlScopeGuard($this->db))->lockForExchange($c, $msg->permissions());
         $device = (new DeviceQuery($this->db))->authenticated($c, $cookie, true);
         if (!$device || $device['status'] !== 'ACTIVE' || $device['public_id'] !== $cmd['device_id']) {
             throw new ApiException('DEVICE_PROOF_REQUIRED', 'Check this device online.', 409);
         }
         $id = (int) $device['id'];
         [$provision, $claims] = $this->grant($c, $id, $msg);
+        if (in_array($cmd['type'], ['money.withdraw', 'money.introduce'], true)
+            && ($member['role'] !== 'PRIMARY_OWNER' || ($claims['rights']['owner'] ?? false) !== true)) {
+            throw new ApiException('PERMISSION_DENIED', 'Only the shop owner can add or take out money.', 403);
+        }
         $epoch = $this->changes->downloadBoundary();
         $this->generation($cmd, $epoch['generation_uuid']);
         $progress = $this->db->query('SELECT * FROM device_sync_cursors WHERE registered_device_id=? AND sync_generation_id=? FOR UPDATE',
@@ -146,8 +150,8 @@ final class OperationExchange
         $this->db->query('SAVEPOINT operation_effect');
         $state = 'NEEDS_ATTENTION';
         if (!$reason) {
-            if ($cmd['type'] === 'money.expense') {
-                $change = $this->movements->submitExpense($c, $cmd, $id);
+            if (str_starts_with($cmd['type'], 'money.')) {
+                $change = $this->movements->submitMovement($c, $cmd, $id);
             } else {
                 try {
                     [$change, $detail] = $this->trading->submit($c, $msg, $id, $parents, $claims['rights']['permissions']);
@@ -159,7 +163,7 @@ final class OperationExchange
                         'PRODUCT_UNIT_CHANGED', 'SALE_PRICE_PERMISSION_REQUIRED', 'SALE_IDENTITY_CONFLICT',
                         'LINKED_SALE_CHANGED', 'DEBT_AMOUNT_EXCEEDS_BALANCE', 'DEBT_REVIEW_STALE',
                         'DEBT_ALLOCATION_LIMIT', 'DEBT_IDENTITY_CONFLICT', 'INVENTORY_STATE_CONFLICT',
-                        'STOCK_QUANTITY_OVERFLOW', 'OPENING_CASH_REQUIRED', 'CASH_CONTROL_ACTIVE', 'STOCK_CONTROL_ACTIVE',
+                        'PRODUCT_CHANGED', 'INVALID_MOVEMENT_QUANTITY', 'STOCK_QUANTITY_OVERFLOW', 'OPENING_CASH_REQUIRED', 'CASH_CONTROL_ACTIVE', 'STOCK_CONTROL_ACTIVE',
                     ], true)) throw $e;
                     $change = $e->errorCode;
                 }
@@ -182,7 +186,8 @@ final class OperationExchange
             'outcome_detail' => json_encode($reason ? [] : ['change_sequence' => (string) $change->sequence] + $detail, JSON_THROW_ON_ERROR),
             'resource_public_id' => $reason ? null : $cmd['resource_id'], 'resource_type' => $reason ? null : match ($cmd['type']) {
                 'customer.credit_create' => 'customer', 'sale.complete' => 'sale', 'debt.collect' => 'debt_payment',
-                'money.expense' => 'financial_movement',
+                'intake.receive' => 'stock_intake', 'stock.remove' => 'stock_movement',
+                'money.expense', 'money.withdraw', 'money.introduce' => 'financial_movement',
             },
             'server_accepted_at' => $reason ? null : $end];
         $this->db->table('sync_receipts')->where('operation_id', $op)->update($fields);

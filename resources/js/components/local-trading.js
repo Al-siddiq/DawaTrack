@@ -1,3 +1,4 @@
+import { movements } from '../shared/movements.js';
 import { db, unlock, onLock, readOnly } from '../shared/offline-trust.js';
 import { localWork } from '../shared/local-work.js';
 import { operationSender } from '../shared/operation-sender.js';
@@ -7,14 +8,15 @@ const { h, ref, onUnmounted } = window.Vue;
 
 // Keep the ordinary form outside the modal and the profile key outside Vue state.
 export const LocalTrading = {
-    props: { scope: String, customerId: String },
+    props: { movement: String, scope: String, customerId: String },
     setup(props) {
         const enabled = ref(false), dialog = ref(null), host = ref(null), message = ref(''), busy = ref(false);
         let controller, timer;
+        const feature = props.movement ? 'movements' : 'trading';
         const profile = () => db().profiles.where('scope').equals(props.scope).first();
         if (props.scope && navigator.serviceWorker?.controller && window.Dexie) {
             profile().then(row => {
-                enabled.value = Boolean(row?.trading && !row.blocked && !row.refreshRequired);
+                enabled.value = Boolean(row?.[feature] && !row.blocked && !row.refreshRequired);
             }).catch(() => {});
         }
         function lock() {
@@ -44,11 +46,12 @@ export const LocalTrading = {
                 const session = await unlock(row.id, pin);
                 session.work = localWork(session, current);
                 session.saved = await session.work.prepared();
-                if (!session.saved?.trading || session.saved.readOnly || session.saved.pendingAck) {
+                if (!session.saved?.[feature] || session.saved.readOnly || session.saved.pendingAck) {
                     throw Error('Refresh your test shop records first.');
                 }
                 const container = document.createElement('div');
-                await trading(container, session, undefined, props.customerId ? 'payment' : 'sale', props.customerId);
+                if (props.movement) await movements(container, session, undefined, props.movement);
+                else await trading(container, session, undefined, props.customerId ? 'payment' : 'sale', props.customerId);
                 if (!current()) return;
                 host.value.replaceChildren(container);
                 form.hidden = true;
