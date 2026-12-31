@@ -77,6 +77,39 @@ final class DeviceController extends CommercialController
         return new OfflineTrust(db_connect(), $this->access(), Services::auditService());
     }
 
+    private function reviews(): \App\Modules\Sync\Application\ExceptionReview
+    {
+        if (!db_connect()->tableExists('sync_resolutions') || !db_connect()->fieldExists('reported_at','device_sync_cursors')) {
+            throw new ApiException('REVIEW_SETUP_REQUIRED', 'Complete the shop update to check saved records.', 503);
+        }
+        return new \App\Modules\Sync\Application\ExceptionReview(db_connect(), $this->access(), Services::auditService(),
+            Services::changeSequenceService(), Services::requestContext());
+    }
+
+    public function exceptions()
+    {
+        return $this->execute(function ($context) {
+            $this->query()->requireRead($context, true);
+            return $this->ok($this->reviews()->queue($context, (int) ($this->request->getGet('page') ?? 1)));
+        });
+    }
+
+    public function resolve()
+    {
+        return $this->execute(function ($context) {
+            $input = $this->input();
+            if (($input['decision'] ?? null) === 'CORRECT' && !$this->tradingPilot()) {
+                throw new ApiException('UNSUPPORTED_COMMAND', 'Sales are unavailable here.', 409);
+            }
+            return $this->ok($this->reviews()->decide($context, $input));
+        });
+    }
+
+    public function progress()
+    {
+        return $this->execute(fn ($context) => $this->ok($this->reviews()->report($context, $this->proof(), $this->input())));
+    }
+
     private function expensePilot(): bool
     {
         return in_array(ENVIRONMENT, ['development', 'testing'], true)
@@ -130,6 +163,7 @@ final class DeviceController extends CommercialController
             $service = new ShopDownload(db_connect(), $this->access(), $this->trust(), Services::changeSequenceService());
             $page = $service->run($context, $this->proof(), $action, $this->input());
             if (!empty($page['complete'])) {
+                $page['reviews'] = db_connect()->tableExists('sync_resolutions') && db_connect()->fieldExists('reported_at','device_sync_cursors');
                 $page['trading'] = $this->tradingPilot();
                 $page['movements'] = $this->movementPilot();
             }

@@ -422,7 +422,13 @@ final class PlatformAccessTest extends CIUnitTestCase
 
     public function testOfflineCreditChain(): void
     {
-        [$db, $context, $proof, $trust, $service] = $this->exchangeFixture();
+        [$db, $context, $proof, $trust, $service, $audit, $changes, $request] = $this->exchangeFixture();
+        $db->query('CREATE TABLE sync_review_evidence (operation_id PRIMARY KEY,sealed_command)');
+        $db->query('CREATE TABLE sync_resolutions (operation_id PRIMARY KEY,decision_id UNIQUE,tenant_id,shop_id,
+            reviewer_membership_id,reviewer_user_id,decision,reason,result_id,decided_at)');
+        $db->query('ALTER TABLE device_sync_cursors ADD COLUMN reported_at');
+        $db->query('ALTER TABLE device_sync_cursors ADD COLUMN reported_pending');
+        $db->query('UPDATE device_sync_cursors SET tenant_id=1,shop_id=2');
         foreach (['sale.record', 'customer.manage', 'debt.payment.record'] as $right) {
             $db->query('INSERT INTO membership_permission_grants VALUES (3,1,?,NULL)', [$right]);
         }
@@ -498,7 +504,7 @@ final class PlatformAccessTest extends CIUnitTestCase
             self::assertSame('ACCEPTED', $send($cash(6))['state']);
             self::assertSame('-3.0000', $db->table('stock_positions')->get()->getRowArray()['expected_quantity']);
             $db->query("UPDATE products SET current_selling_price='1200.00' WHERE id=2");
-            self::assertSame('SALE_PRICE_PERMISSION_REQUIRED', $send($cash(7))['code']);
+            self::assertSame('SALE_PRICE_PERMISSION_REQUIRED', $send($conflict = $cash(7))['code']);
             $db->query("UPDATE products SET status='INACTIVE' WHERE id=2");
             self::assertSame('PRODUCT_INACTIVE', $send($cash(8))['code']);
             self::assertSame(2, $db->table('sales')->countAllResults());
@@ -540,9 +546,65 @@ final class PlatformAccessTest extends CIUnitTestCase
                 $collection['payload']['customer_public_id'] = $customer['resource_id'];
                 unset($collection['payload']['reviewed_bills'][0]['sale_operation_id']);
                 $collection['payload']['reviewed_bills'][0]['receivable_public_id'] = $bill;
+                if ($n === 17) $paid = $collection['resource_id'];
                 self::assertSame($n === 17 ? 'POSTED' : 'DEBT_AMOUNT_EXCEEDS_BALANCE', $send($collection)['code']);
             }
             self::assertSame(2, $db->table('debt_payment_allocations')->countAllResults());
+            $reviews = new \App\Modules\Sync\Application\ExceptionReview($db, new CommercialAccess($db,$audit), $audit,$changes,$request);
+            $this->rejects(fn () => $reviews->queue($context, 1), 403);
+            $this->rejects(fn () => $reviews->decide($context, ['id'=>$conflict['operation_id'],'decision'=>'CORRECT','reason'=>'Test']), 403);
+            $owner = new ShopContext(1,2,6,7,'PRIMARY_OWNER');
+            $db->query("INSERT INTO tenant_memberships VALUES (6,1,7,'PRIMARY_OWNER','ACTIVE')");
+            $db->query('INSERT INTO users VALUES (7,1,NULL)');
+            $db->query("UPDATE products SET current_selling_price='1200.00' WHERE id=2");
+            $queue = fn () => array_column($reviews->queue($owner, 1)['items'], null, 'id');
+            $price = $queue()[$conflict['operation_id']];
+            self::assertSame('1000.00', $price['lines'][0]['price']);
+            self::assertSame('1200.00', $price['lines'][0]['current']);
+            $correct = ['id'=>$price['id'],'decision'=>'CORRECT','reason'=>'Checked original price','review'=>$price['review']];
+            $db->query("UPDATE products SET current_selling_price='1300.00' WHERE id=2");
+            $this->rejects(fn () => $reviews->decide($owner,$correct),409);
+            $correct['review'] = $queue()[$price['id']]['review'];
+            self::assertSame('5000.00', $queue()[$credit['operation_id']]['credit']);
+            self::assertStringContainsString('Sani', $queue()[$collection['operation_id']]['customer']);
+            $db->query("CREATE TRIGGER interrupt BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'review failure'); END");
+            try {
+                $reviews->decide($owner,$correct);
+                self::fail('Expected review failure');
+            } catch (\CodeIgniter\Database\Exceptions\DatabaseException|\SQLite3Exception $error) {
+                self::assertStringContainsString('review failure', $error->getMessage());
+            }
+            $db->resetTransStatus();
+            $db->query('DROP TRIGGER interrupt');
+            self::assertSame(0, $db->table('sync_resolutions')->countAllResults());
+            $resolved = $reviews->decide($owner,$correct);
+            self::assertSame($resolved, $reviews->decide($owner,$correct));
+            self::assertSame($conflict['resource_id'], $resolved['result_id']);
+            self::assertSame(1, $db->table('sales')->where('public_id',$resolved['result_id'])->countAllResults());
+            self::assertSame('NEEDS_ATTENTION',$send($conflict)['state']);
+            self::assertSame(1,$db->table('audit_events')->where('action_code','sync.resolved')->countAllResults());
+            $match = ['id'=>$collection['operation_id'],'decision'=>'MATCH','reason'=>'Same receipt checked','target'=>$paid];
+            $this->rejects(fn () => $reviews->decide($owner,['target'=>$part['resource_id']] + $match),409);
+            $this->rejects(fn () => $reviews->decide($owner,['target'=>Uuid::v4()] + $match),409);
+            self::assertSame($paid,$reviews->decide($owner,$match)['result_id']);
+            self::assertSame(2,$db->table('debt_payments')->countAllResults());
+            self::assertArrayNotHasKey($collection['operation_id'],$queue());
+            $this->rejects(fn () => $reviews->decide($owner,['decision'=>'DISMISS'] + $match),409);
+            $dismiss = ['id'=>$queue()[array_key_first($queue())]['id'],'decision'=>'DISMISS','reason'=>'Cancelled after checking'];
+            $this->rejects(fn () => $reviews->decide($owner,['reason'=>' '] + $dismiss),422);
+            $reviews->decide($owner,$dismiss);
+            self::assertSame(3,$db->table('sync_resolutions')->countAllResults());
+            $report = ['provision_id'=>$renewed['id'],'marker'=>$renewed['marker'],'generation'=>$generation,'pending'=>2,
+                'ids'=>[$price['id'],$collection['operation_id']]];
+            $this->rejects(fn () => $reviews->report($context,null,$report),409);
+            $result = $reviews->report($context,$proof,$report);
+            self::assertCount(2,$result['resolved']);
+            $devices = new \App\Modules\Device\Infrastructure\DeviceQuery($db);
+            $health = $devices->scopedPage(1,2,1)['devices'][0]['progress'];
+            self::assertSame(2,$health['pending']);
+            self::assertArrayNotHasKey('open',$health);
+            self::assertTrue($health['awaiting_ack']);
+            self::assertGreaterThan(0,$devices->history($owner,1,20)['devices'][0]['progress']['open']);
         } finally {
             $config->key = $original;
         }

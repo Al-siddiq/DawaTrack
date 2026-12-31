@@ -178,6 +178,7 @@ final class OperationExchange
         }
         if ($reason) {
             $this->db->query('ROLLBACK TO SAVEPOINT operation_effect');
+            ExceptionReview::retain($this->db, $msg, $reason);
             $this->event($actor, $cmd, 'sync.declined', $reason);
             $this->generation($cmd, $this->changes->acquireWatermark()->generationUuid);
         }

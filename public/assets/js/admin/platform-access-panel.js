@@ -140,6 +140,9 @@ export const PlatformAccessPanel = {
           facts([["Reference", device.public_id], ["Status", managementLabel(device.status)],
             ["Registered (UTC)", device.registered_at], ["Last seen (UTC)", device.last_seen_at || "No record"],
             ["Last checked (UTC)", device.last_validated_at || "No record"],
+            ["Last progress report (UTC)", device.progress?.reported_at || "Unknown"],
+            ["Last reported waiting count", device.progress?.pending ?? "Unknown"],
+            ["Last download confirmation (UTC)", device.progress?.acknowledged_at || "Unknown"],
             ...(device.status === "REVOKED" ? [["Revoked (UTC)", device.revoked_at], ["Reason", device.revocation_reason]] : [])]),
           device.status === "ACTIVE" && (choice.value?.device?.public_id === device.public_id ? editor() :
             action(labels["device.revoke"], () => choose("device.revoke", device), blocked(), "btn-outline-danger")),
@@ -151,7 +154,7 @@ export const PlatformAccessPanel = {
           ["Latest change for this business (UTC)", row.changes_available ? row.last_change_at || "None recorded" : "Unavailable"],
           ["Past device confirmations", row.check_decisions?.ACKNOWLEDGED ?? "Unavailable"],
           ["Past device exclusions", row.check_decisions?.EXCLUDED ?? "Unavailable"]]),
-        note("Past shop checks do not prove that a device is up to date. Offline delivery and sync health are unavailable until Phase 10."),
+        note("Device reports are historical. A missing report means current progress is unknown."),
       ];
     }
 

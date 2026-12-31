@@ -11,6 +11,7 @@ final class AuditAction
     private const CODES = [
         'sync.identity_conflict',
         'sync.declined',
+        'sync.resolved',
         'device.registered',
         'device.renamed',
         'device.revoked',

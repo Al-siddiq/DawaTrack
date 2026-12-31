@@ -133,3 +133,7 @@ The [trading pilot](../Phase-10/WP7_Verification.md) reuses existing rights. The
 ## Phase 10 WP8
 
 No new permissions. The [movement pilot](../Phase-10/WP8_Contract.md) requires inventory.view for the saved product selector, inventory.intake for receipts and inventory.adjust for damaged, expired or owner stock use. Money requires financial.view and financial.record. Owner money actions require Primary Owner in the original grant and locked current membership. Blind controls continue to suppress affected local projections. The summary omits costs and private explanations.
+
+## Phase 10 WP9
+
+ExceptionReview requires an active Primary Owner for the Shop queue and decisions. Queue reads check sale.view and blind-count restrictions. All decisions use CommercialAccess mutation checks and the same blind-count boundary. Only CORRECT creates a sale and requires sale.view, sale.record and sale.price_override within the trading pilot. MATCH verifies the existing unreversed Shop payment, customer, channel, amount, supplied external reference and bill allocations. Staff can check their own outcomes. Platform device diagnostics omit review cards, decisions and open-case counts. No new assignable permissions.

@@ -106,7 +106,7 @@ export async function trading(root, session, refresh = () => {}, mode = '', cust
             say((await work.balance('customer', cmd.payload.customer_public_id)).customer?.name ?? cmd.payload.customer_public_id);
         }
         details(cmd.payload);
-        say(!receipt ? 'Saved on this phone. Waiting for confirmation.' : receipt.state === 'ACCEPTED'
+        say(cmd.decision ? 'Checked by the owner. This original slip was not posted.' : !receipt ? 'Saved on this phone. Waiting for confirmation.' : receipt.state === 'ACCEPTED'
             ? 'Confirmed · ' + receipt.resource_id : 'This record needs checking online. Do not enter it again.');
         button('Print slip', () => window.print());
         button('Back to records', reload);
@@ -258,7 +258,7 @@ export async function trading(root, session, refresh = () => {}, mode = '', cust
     for (const cmd of transactions) {
         if (customerId && cmd.payload.customer_public_id !== customerId) continue;
         button((cmd.payload.items ? 'Sale' : 'Payment') + ' slip · ' + cmd.operation_id.slice(-8) +
-            (cmd.result ? cmd.result.state === 'ACCEPTED' ? ' · Confirmed' : ' · Needs checking' : ' · Pending'), () => slip(cmd));
+            (cmd.decision ? ' · Checked' : cmd.result ? cmd.result.state === 'ACCEPTED' ? ' · Confirmed' : ' · Needs checking' : ' · Pending'), () => slip(cmd));
     }
     root.replaceChildren(box, error);
 }

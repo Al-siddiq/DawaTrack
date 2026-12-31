@@ -53,7 +53,7 @@ final class SalePostingService
         );
     }
 
-    public function submit(ShopContext $context, array $command, int $device, bool $originalOverride): array
+    public function submit(ShopContext $context, array $command, ?int $device, bool $originalOverride): array
     {
         $payload = $command['payload'];
         $cash = CashAmount::parse($payload['cash_amount']);

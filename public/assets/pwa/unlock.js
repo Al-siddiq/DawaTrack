@@ -1,3 +1,4 @@
+import { watchStatus } from '/assets/js/shared/sync-status.js';
 import { movements } from '/assets/js/shared/movements.js';
 const movementPanel = document.querySelector('#movements');
 import { trading } from '/assets/js/shared/trading.js';
@@ -21,6 +22,7 @@ let session, generation = 0, lastActivity;
 
 function lock() {
     generation++;
+    session?.status?.abort();
     movementPanel.replaceChildren();
     movementPanel.hidden = true;
     trade.replaceChildren();
@@ -142,6 +144,9 @@ form.onsubmit = async event => {
             }
             panel.hidden = !kind.options.length;
             if (!panel.hidden) await browse(false);
+            if (session !== result) return;
+            result.status = new AbortController();
+            await watchStatus(document.querySelector('#activity'), result.work, result.status.signal);
             if (saved.movements && !saved.readOnly && !saved.pendingAck && session === result) {
                 const host = document.createElement('div');
                 movementPanel.replaceChildren(host);

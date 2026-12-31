@@ -105,3 +105,11 @@ On isolated development and testing installations with `offline.tradingPilot = t
 ## Phase 10 WP8
 
 The [movement pilot](../Phase-10/WP8_Contract.md) adds `movements` to completed downloads. Use the same authenticated push and outcome routes for C04–08. Money commands accept up to 32 KiB. Stock commands accept up to 128 KiB with up to 200 ordered delivery lines. Stock facts use scale 4 for quantities, scale 6 for unit costs, observed_unit and optional observed_version from the product download. Accepted results retain resource_id as local correlation and return stock_intake_public_id or stock_movement_public_id for server-generated IDs. Money uses resource_id directly. Only ACCEPTED confirms a posting.
+
+## Phase 10 WP9
+
+Use the existing authenticated Shop API and CSRF rules. All paths below are relative to /api/v1/shop/sync/. See [review rules](../Phase-10/WP9_Contract.md).
+
+- GET exceptions?page=1 returns items and more, ten per page, for the active generation. The price review fingerprint covers what the owner saw.
+- POST resolve takes id (original operation UUID), decision and reason. MATCH also requires target (existing payment UUID). CORRECT requires review (the fingerprint). DISMISS posts nothing. Successful replies include decision_id and nullable result_id. Reload after REVIEW_CHANGED or a lost reply. A repeated saved choice with the same reason and target returns its existing result.
+- POST progress takes provision_id, marker, generation, pending and ids (up to 100 operation UUIDs). A valid device proof is required. The resolved list contains only operation_id and decision for this actor and device. This request never sends a business command or advances the cursor.

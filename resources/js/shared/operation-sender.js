@@ -24,6 +24,8 @@ export function operationSender(work, signal, notice) {
             const job = await work.claim(owner, manual);
             if (job.stop === 'empty') return attention;
             if (job.stop) throw Error(messages[job.stop]);
+            lastReport = 0;
+            window.dispatchEvent(new Event('dt:sync-status'));
             const command = job.body.command;
             try {
                 let result;
@@ -42,8 +44,24 @@ export function operationSender(work, signal, notice) {
         }
     }
 
+    let lastReport = 0;
+    async function report(force = false) {
+        if (signal.aborted || !navigator.onLine || document.hidden || (!force && Date.now() - lastReport < 60000)) return;
+        try {
+            await work.reportProgress(post);
+            lastReport = Date.now();
+        } catch {
+            if (!signal.aborted) notice('Device progress could not be checked. Keep your saved records.');
+        }
+        window.dispatchEvent(new Event('dt:sync-status'));
+    }
+
     function send(manual = false) {
-        running ??= drain(manual).finally(() => { running = null; });
+        running ??= drain(manual).finally(async () => {
+            await report(manual);
+            running = null;
+            window.dispatchEvent(new Event('dt:sync-status'));
+        });
         return running;
     }
     function wake() {
@@ -54,5 +72,6 @@ export function operationSender(work, signal, notice) {
     for (const event of ['online', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
     const timer = setInterval(wake, 15000);
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+    send.report = report;
     return send;
 }

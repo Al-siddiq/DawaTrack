@@ -60,10 +60,10 @@ final class SensitiveRateLimitFilter implements FilterInterface
     /** @return array{int, int} */
     private function limitFor(string $path): array
     {
-        if (in_array($path, ['/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
+        if (in_array($path, ['/api/v1/shop/sync/resolve', '/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
             return [30, 60];
         }
-        if (in_array($path, ['/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
+        if (in_array($path, ['/api/v1/shop/sync/progress', '/api/v1/shop/sync/exceptions', '/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
             return [60, 60];
         }
         if (in_array($path, ['/api/v1/shop/sync/provision', '/api/v1/shop/sync/renew'], true)) {
@@ -114,10 +114,10 @@ final class SensitiveRateLimitFilter implements FilterInterface
 
     private function bucketFor(string $path): string
     {
-        if (in_array($path, ['/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
+        if (in_array($path, ['/api/v1/shop/sync/resolve', '/api/v1/shop/sync/push', '/api/v1/shop/sync/outcome'], true)) {
             return '/api/v1/shop/sync/exchange';
         }
-        if (in_array($path, ['/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
+        if (in_array($path, ['/api/v1/shop/sync/progress', '/api/v1/shop/sync/exceptions', '/api/v1/shop/sync/bootstrap', '/api/v1/shop/sync/pull', '/api/v1/shop/sync/acknowledge'], true)) {
             return '/api/v1/shop/sync/download';
         }
         if (in_array($path, ['/api/v1/shop/sync/provision', '/api/v1/shop/sync/renew'], true)) {
