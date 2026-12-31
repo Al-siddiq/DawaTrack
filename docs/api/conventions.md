@@ -113,3 +113,11 @@ Use the existing authenticated Shop API and CSRF rules. All paths below are rela
 - GET exceptions?page=1 returns items and more, ten per page, for the active generation. The price review fingerprint covers what the owner saw.
 - POST resolve takes id (original operation UUID), decision and reason. MATCH also requires target (existing payment UUID). CORRECT requires review (the fingerprint). DISMISS posts nothing. Successful replies include decision_id and nullable result_id. Reload after REVIEW_CHANGED or a lost reply. A repeated saved choice with the same reason and target returns its existing result.
 - POST progress takes provision_id, marker, generation, pending and ids (up to 100 operation UUIDs). A valid device proof is required. The resolved list contains only operation_id and decision for this actor and device. This request never sends a business command or advances the cursor.
+
+## Phase 10 WP10
+
+Authenticated Shop POST routes under /api/v1/shop/sync/ use the existing CSRF, throttle and no-store response rules.
+
+- count-hold takes provision_id, marker and action. Probe before pause or release. Echo generation and version, plus cursor, sequence and zero pending for pause.
+- count-plan takes scope and id. Send the returned proof and an exclude object mapping unavailable device UUIDs to reasons with the existing start request. The later per-device challenge remains separate.
+- count-sheet takes id, scope, provision_id and marker. count-upload also takes revision and values keyed by cash or product UUID. Use decimal strings. Reload after an uncertain response. [Verification](../Phase-10/WP10_Verification.md)

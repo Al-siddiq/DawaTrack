@@ -56,6 +56,7 @@ class ControlQuery
             $counter = $this->access->allows($context, 'reconciliation.count');
             $safe = array_intersect_key($control, array_flip(['public_id', 'scope', 'status', 'cash_period_starts_at', 'stock_period_starts_at', 'cutoff_at',
                 'generation_uuid', 'started_at', 'counts_committed_at', 'finalized_at', 'aborted_at', 'abort_reason']));
+            $safe['count_pilot'] = $counter && \App\Modules\Reconciliation\Application\CountReadiness::sheetsEnabled();
             $safe['cutoff_change_sequence'] = (string) $control['cutoff_change_sequence'];
             $safe['readiness'] = ['required' => $readiness['required'], 'resolved' => $readiness['resolved'], 'complete' => $readiness['complete']];
             $blind = $this->blind($context);

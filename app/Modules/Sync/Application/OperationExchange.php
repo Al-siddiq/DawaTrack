@@ -178,6 +178,22 @@ final class OperationExchange
         }
         if ($reason) {
             $this->db->query('ROLLBACK TO SAVEPOINT operation_effect');
+            // An excluded installation can return before the count finishes. Keep an earlier
+            // command retryable without consuming its sequence or changing the open snapshot.
+            if (in_array($reason,['CASH_CONTROL_ACTIVE','STOCK_CONTROL_ACTIVE'],true)
+                && $this->db->tableExists('reconciliation_device_acknowledgements')) {
+                $scope = $reason === 'CASH_CONTROL_ACTIVE' ? 'CASH' : 'STOCK';
+                $held = $this->db->query("SELECT s.id FROM reconciliation_sessions s
+                    JOIN reconciliation_device_acknowledgements a ON a.reconciliation_session_id=s.id
+                    AND a.tenant_id=s.tenant_id AND a.shop_id=s.shop_id
+                    WHERE s.tenant_id=? AND s.shop_id=? AND s.scope IN (?, 'FULL') AND s.cutoff_at>=?
+                    AND s.status IN ('COUNTING','COUNTS_COMMITTED','REVIEW')
+                    AND a.registered_device_id=? AND a.readiness_status='EXCLUDED' LIMIT 1",
+                    [$c->tenantId,$c->shopId,$scope,$occurred,$id])->getRowArray();
+                if ($held) {
+                    throw new ApiException('COUNT_IN_PROGRESS','Keep this record. Send it again when the check ends.',503);
+                }
+            }
             ExceptionReview::retain($this->db, $msg, $reason);
             $this->event($actor, $cmd, 'sync.declined', $reason);
             $this->generation($cmd, $this->changes->acquireWatermark()->generationUuid);

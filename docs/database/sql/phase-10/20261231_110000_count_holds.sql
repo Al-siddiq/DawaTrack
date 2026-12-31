@@ -1,0 +1,5 @@
+ALTER TABLE device_sync_cursors
+ ADD COLUMN count_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ ADD COLUMN count_paused_at DATETIME(6) NULL,
+ ADD COLUMN count_position BIGINT UNSIGNED NULL,
+ ADD COLUMN count_sequence BIGINT UNSIGNED NULL;
