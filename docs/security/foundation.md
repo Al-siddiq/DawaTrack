@@ -41,3 +41,7 @@ Continuations and deliveries are purpose-bound CI4 encrypted tokens. Recheck liv
 ## Phase 10 WP6
 
 The exchange rechecks current rights and encrypted historical grant evidence under scoped locks. Issuing a replacement after revocation advances the minimum supported version. Only the original account can submit or look up a frozen command. Unknown eligibility on a read-only plan is retained for review. No read-only business posting exception exists. Never log the assertion, raw envelope or PIN. Security and refusal Audit events use a generic reason and operation correlation. [WP6](../Phase-10/WP6_Verification.md).
+
+## Phase 10 WP10
+
+A device pause covers every local profile. Count sheets use the existing protected profile key and bind origin, profile, device and server revision. Store no expected values in them. Release requires online authority and a new download before business access. [Control boundaries](../Phase-10/WP10_Contract.md)

@@ -1,3 +1,4 @@
+import { changeHold } from './count-sheets.js';
 import { apiRequest } from '../api/http-client.js';
 import { db, unlock, refreshTrust } from './offline-trust.js';
 import { operationSender } from './operation-sender.js';
@@ -22,13 +23,17 @@ async function logo(brand, signal) {
     });
 }
 
-export async function download(scope, pin, signal, notice, sendOnly = false, test = false) {
+export async function download(scope, pin, signal, notice, sendOnly = false, test = false, hold = '', recover = false) {
     const row = await db().profiles.where('scope').equals(scope).first();
     if (!row) throw Error('Set your offline PIN first.');
     const session = await unlock(row.id, pin);
     const work = localWork(session, () => !signal.aborted && !document.hidden);
-    const send = operationSender(work, signal, notice);
-    const review = await send(true);
+    const transition = () => changeHold({ ...session, work }, hold, async (path, body) =>
+        (await apiRequest('/api/v1/shop/sync/' + path, { method:'POST', body:JSON.stringify(body), signal, cache:'no-store' })).data);
+    if (hold === 'release') return transition();
+    const send = operationSender(work, signal, notice, false);
+    if (recover) notice('Checking saved records. No sales will be sent.');
+    const review = recover ? await send.recover() : await send(true);
     if (sendOnly || review) return review;
     if (test) {
         // Never infer a test installation from a URL or local setting.
@@ -64,6 +69,7 @@ export async function download(scope, pin, signal, notice, sendOnly = false, tes
             if (['DOWNLOAD_CHANGED', 'GENERATION_CHANGED', 'PROVISION_CHANGED', 'DEVICE_PROOF_REQUIRED',
                 'BLOCKED', 'CLOSED', 'PERMISSION_DENIED', 'RESOURCE_NOT_FOUND'].includes(error.code)) {
                 await work.applyDownload(request, null);
+                if (error.code === 'GENERATION_CHANGED') await work.pause(null);
                 if (error.code === 'DOWNLOAD_CHANGED' && !restarted) {
                     restarted = true;
                     continue;
@@ -85,6 +91,7 @@ export async function download(scope, pin, signal, notice, sendOnly = false, tes
         if (ack && applied) {
             window.dispatchEvent(new Event('dt:records-refreshed'));
             await send.report(true);
+            if (hold === 'pause') await transition();
             return review;
         }
         if (data.complete) applied = true;

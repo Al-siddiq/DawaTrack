@@ -24,8 +24,12 @@ export const OfflinePin = {
             clearTimeout(timeout);
             controller?.abort();
         };
-        const hide = () => { if (document.hidden) cancel(); };
-        const off = onLock(cancel);
+        const clear = () => {
+            cancel();
+            message.value = '';
+        };
+        const hide = () => { if (document.hidden) clear(); };
+        const off = onLock(clear);
         document.addEventListener('visibilitychange', hide);
         window.addEventListener('pagehide', cancel);
         onUnmounted(() => {
@@ -36,6 +40,7 @@ export const OfflinePin = {
         });
         async function refresh(event) {
             event.preventDefault();
+            const hold = ['pause','release'].includes(event.submitter?.value) ? event.submitter.value : '';
             const sendOnly = event.submitter?.value === 'send';
             const test = event.submitter?.value === 'test' && pilot.value;
             if (busy.value || (props.disabled && !(props.canCheck && sendOnly))) return;
@@ -49,12 +54,19 @@ export const OfflinePin = {
             timeout = setTimeout(cancel, 300000);
             message.value = 'Checking your PIN…';
             try {
-                const review = await download(props.scope, code, controller.signal, text => { message.value = text; }, sendOnly, test);
+                const review = await download(props.scope, code, controller.signal, text => { message.value = text; }, sendOnly, test, hold, event.submitter?.value === 'recover');
+                if (controller.signal.aborted) return;
                 message.value = review ? 'A saved record needs checking. Keep it on this phone.' :
+                    hold === 'pause' ? 'This phone is paused. Open the check online and mark it ready.' :
+                    hold === 'release' ? 'The pause has ended. Each person must refresh before using saved records.' :
                     test ? 'The test expense was accepted. Check the test shop records.' :
                     sendOnly ? 'No more records are waiting to send.' :
                     'Shop records saved. Open the app without internet to check available actions.';
             } catch (error) {
+                if (controller.signal.aborted) {
+                    message.value = document.hidden ? '' : 'Check stopped. Keep your saved records and try again.';
+                    return;
+                }
                 message.value = error.name === 'Error' || error.status ? error.message :
                     'Download stopped. Keep your saved data. Connect and try again.';
             } finally {
@@ -112,6 +124,11 @@ export const OfflinePin = {
                     h('legend', { class: 'fs-6' }, 'Save or refresh records on this phone'),
                     field('Your offline PIN', 'downloadPin', digits),
                     h('button', { type: 'submit', disabled: props.disabled, class: 'ui-button' }, 'Download or refresh records'),
+                    h('button',{ type:'submit', value:'recover', class:'ui-button', disabled:props.disabled }, 'Check saved work'),
+                    h('p','Use this after a recovery. We check saved records without sending sales. Keep this phone until everyone has checked.'),
+                    h('p','Before a count, send every person’s saved work. Pause this phone to hide saved shop records and stop new offline sales for everyone here. A failed check may leave it paused.'),
+                    h('button',{type:'submit',value:'pause',class:'ui-button',disabled:props.disabled},'Refresh and pause for a count'),
+                    h('button',{type:'submit',value:'release',class:'ui-button',disabled:props.disabled},'Check online and end the pause'),
                     pilot.value && !pending.value && !props.disabled && h('button', {
                         type: 'submit', value: 'test', class: 'ui-button',
                     }, 'Test shop only — record ₦1.00 transfer expense'),

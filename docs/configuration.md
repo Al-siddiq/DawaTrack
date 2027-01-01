@@ -61,3 +61,7 @@ Reuse the existing private deployment encryption.key with at least32 bytes and O
 ## Phase 7 WP3
 
 WP3 adds no setting, key, dependency or default grant. Existing private encryption.key/OpenSSL and actual Device cookie setup remain required. Stock/Full setup additionally verifies the deferred Stock Movement variance FK; missing setup returns503. Shared sensitive rate limiting covers all three control roots. See [integration contract](Phase-7/Phase_7_WP3_Integration_Contracts.md).
+
+## Phase 10 WP10
+
+Set `offline.countPilot = true` only in an isolated development or testing installation to download and upload physical counts. Defaults off. The online readiness checks and migration are required independently. [Setup](Phase-10/WP10_Verification.md)

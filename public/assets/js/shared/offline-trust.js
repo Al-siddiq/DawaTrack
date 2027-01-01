@@ -20,8 +20,57 @@ export function db() {
             pages: '[profile+group+index],[profile+group],profile',
         });
         database.version(4).stores({ leaders: 'device', deliveries: 'id' });
+        database.version(5).stores({ countHolds: 'device', countSheets: '[profile+revision],profile' });
+        database.version(6).stores({ recovery: 'profile,device' }).upgrade(checkUpgrade);
+        database.on('versionchange', () => {
+            lockOthers();
+            database.close();
+            updateNotice();
+        });
+        database.on('blocked', updateNotice);
     }
     return database;
+}
+
+function updateNotice() {
+    const notice = document.createElement('p');
+    notice.setAttribute('role', 'alert');
+    notice.textContent = 'Finish your work. Close all shop tabs and open the app again. Keep your saved records.';
+    document.body.prepend(notice);
+}
+
+// Runs under IndexedDB's exclusive version-change transaction. No keys are needed.
+async function checkUpgrade(tx) {
+    const check = ok => {
+        if (!ok) throw Error('Update stopped. Close all shop tabs. Wait a minute and open again. Keep saved records.');
+    };
+    const rows = await tx.table('outbox').toArray();
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const last = new Map();
+    const references = new Set();
+    for (const row of await tx.table('leaders').toArray()) check(row.until <= Date.now());
+    rows.sort((a,b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1);
+    for (const row of rows) {
+        const prior = last.get(row.device);
+        check(row.box?.cipher && row.box.iv && BigInt(row.sequence) > 0n &&
+            (!prior || BigInt(prior) + 1n === BigInt(row.sequence)));
+        last.set(row.device, row.sequence);
+    }
+    for (const [device, sequence] of last) check((await tx.table('counters').get(device))?.last === sequence);
+    for (const row of await tx.table('deliveries').toArray()) {
+        check(byId.has(row.id) && (row.terminal ? row.box?.cipher : row.uncertain));
+    }
+    for (const row of await tx.table('drafts').toArray()) {
+        check(row.box?.cipher && row.revision > 0);
+        if (!row.slip) continue;
+        check(row.slip.reference === row.slip.operations.at(-1));
+        for (const id of row.slip.operations) {
+            check(byId.get(id)?.profile === row.profile && !references.has(id));
+            references.add(id);
+        }
+    }
+    check(references.size === rows.length);
+    await tx.table('profiles').toCollection().modify({ verifyUpgrade:true });
 }
 
 export const lockOthers = () => channel?.postMessage('lock');
@@ -66,6 +115,9 @@ export async function setup(scope, label, password, pin, request) {
     const response = await request(prior?.id, password);
     const { profile_key, ...grant } = response;
     const { id, marker, version, server_time } = grant;
+    if (prior && (prior.id !== id || (prior.device && prior.device !== grant.device))) {
+        throw Error('This phone has other saved records. Ask the shop owner to check them first.');
+    }
     const raw = Uint8Array.from(atob(profile_key), ch => ch.charCodeAt(0));
     const key = await dataKey(raw);
     const binding = location.origin + '/' + id + '/' + scope;
@@ -78,7 +130,7 @@ export async function setup(scope, label, password, pin, request) {
     const wrapped = await seal(await pinKey(pin, salt), raw, binding);
     raw.fill(0);
     const proof = await seal(key, utf8.encode(JSON.stringify(grant)), binding + '/' + version);
-    const row = { id, scope, label: label.trim(), marker, version, salt, wrapped,
+    const row = { id, scope, device: grant.device, label: label.trim(), marker, version, salt, wrapped,
         check: await seal(key, utf8.encode('profile'), binding),
         attempts: 0, anchor: started, last: Date.now(), server: clock(server_time) };
     const store = db();
@@ -86,7 +138,7 @@ export async function setup(scope, label, password, pin, request) {
         const latest = await store.profiles.get(id);
         if (latest && BigInt(latest.version) >= BigInt(version)) throw Error('Refresh your offline settings.');
         await store.grants.add({ id, version, proof });
-        await store.profiles.put(row);
+        await store.profiles.put({ ...row, generation:latest?.generation, verifyUpgrade:true });
     });
     lockOthers();
 }
@@ -153,7 +205,17 @@ export async function refreshTrust() {
     if (!deny && (!response.ok || !result.success)) return;
     const store = db();
     let changed = false;
-    await store.transaction('rw', store.profiles, async () => {
+    await store.transaction('rw', store.profiles, store.countHolds, store.recovery, async () => {
+        if (!deny && result.data.device && Array.isArray(result.data.counting)) {
+            const device = result.data.device;
+            const held = await store.countHolds.get(device);
+            if (result.data.count_active || held) {
+                const counting = result.data.counting;
+                if (JSON.stringify(held?.counting) !== JSON.stringify(counting)) changed = true;
+                await store.countHolds.put({ device, cycle:held?.cycle ?? crypto.randomUUID(),
+                    nonce:held?.nonce ?? crypto.randomUUID(), counting });
+            }
+        }
         for (const old of before) {
             const row = await store.profiles.get(old.id);
             if (!row || row.marker !== old.marker || row.blocked) continue;
@@ -162,6 +224,10 @@ export async function refreshTrust() {
                 changed = true;
             } else {
                 const data = result.data;
+                if (row.generation && data.generation && row.generation !== data.generation && row.device === data.device) {
+                    await store.recovery.put({ profile:row.id, device:row.device, target:data.generation });
+                    changed = true;
+                }
                 const stale = row.view && data.view && row.view !== data.view;
                 if (stale) changed = true;
                 await store.profiles.update(row.id, {

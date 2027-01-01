@@ -131,3 +131,7 @@ DeviceController routes authenticated Shop downloads through OfflineTrust and Sy
 ## Phase 10 WP6
 
 Sync/Domain/ExpenseEnvelope checks framing and computes the command hash. Sync/Application/OperationExchange owns receipt arbitration and transaction boundaries. MovementRecordingService shares the expense row, Audit and change publisher with online posting. ControlScopeGuard separates read-only exchange checks from mutation checks. In resources/js/shared, operation-sender.js schedules protected local-work.js jobs. download.js checks the queue before routine refresh. [WP6](../Phase-10/WP6_Verification.md).
+
+## Phase 10 WP10
+
+DeviceController routes preparation to CountReadiness and physical lists to ControlService. ControlRepository verifies participation. StockCountEvidence verifies the frozen list. OperationExchange defers eligible excluded work during a check. Existing ChangeSequenceService and LateOperationAssociation own late links. On the client see shared/count-sheets.js, components/physical-counts.js and pwa/unlock.js. [Contract](../Phase-10/WP10_Contract.md)

@@ -33,8 +33,16 @@ if (window.isSecureContext && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/service-worker.js', { scope: '/', updateViaCache: 'none' })
         .then(registration => {
             const worker = registration.installing;
-            if (!worker || registration.active) return;
+            const waiting = () => {
+                const note = document.createElement('p');
+                note.setAttribute('role','status');
+                note.textContent = 'An update is ready. Finish your work. Close all shop tabs and open the app again.';
+                document.body.prepend(note);
+            };
+            if (registration.waiting) waiting();
+            if (!worker) return;
             worker.addEventListener('statechange', () => {
+                if (worker.state === 'installed' && registration.active) waiting();
                 if (worker.state === 'redundant' && !registration.active) unavailable();
             });
         }).catch(unavailable);

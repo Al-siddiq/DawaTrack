@@ -10,7 +10,7 @@ const messages = {
 };
 
 // Only an unlocked, authenticated workspace may send. No service worker submission.
-export function operationSender(work, signal, notice) {
+export function operationSender(work, signal, notice, automatic = true) {
     const owner = crypto.randomUUID();
     let running;
     const post = async (path, body) => (await apiRequest('/api/v1/shop/sync/' + path, {
@@ -18,10 +18,12 @@ export function operationSender(work, signal, notice) {
     })).data;
 
     async function drain(manual) {
+        if (signal.aborted || document.hidden || !navigator.onLine) throw Error('Connect to check your saved records.');
+        const caps = await work.negotiate(post);
         let attention = false;
         for (;;) {
             if (signal.aborted || document.hidden || !navigator.onLine) throw Error('Connect to check your saved records.');
-            const job = await work.claim(owner, manual);
+            const job = await work.claim(owner, manual, caps);
             if (job.stop === 'empty') return attention;
             if (job.stop) throw Error(messages[job.stop]);
             lastReport = 0;
@@ -39,6 +41,11 @@ export function operationSender(work, signal, notice) {
             } catch (error) {
                 const pause = Boolean(error.status && error.status < 500 && ![408, 429].includes(error.status));
                 await work.finish(owner, command, null, { pause, after: error.retryAfter ?? 0 });
+                if (['GENERATION_CHANGED','SEQUENCE_GAP','IDENTITY_CONFLICT'].includes(error.code)) {
+                    await work.pause(null);
+                    throw Error('Keep your records. Sign in online and choose Check saved work.');
+                }
+                if (error.code === 'COUNT_IN_PROGRESS') throw Error(error.message);
                 throw Error(pause ? messages.paused : 'We could not confirm the record. Keep it on this phone. We will check again.');
             }
         }
@@ -69,9 +76,10 @@ export function operationSender(work, signal, notice) {
         send().then(review => { if (review) notice('A saved record needs checking.'); })
             .catch(error => { if (!signal.aborted) notice(error.message); });
     }
-    for (const event of ['online', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
-    const timer = setInterval(wake, 15000);
+    if (automatic) for (const event of ['online', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
+    const timer = automatic ? setInterval(wake, 15000) : null;
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+    send.recover = () => work.negotiate(post, true);
     send.report = report;
     return send;
 }

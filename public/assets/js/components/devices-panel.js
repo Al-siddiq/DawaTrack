@@ -153,7 +153,8 @@ export const DevicesPanel = {
                     h('p', `Last checked online (UTC): ${current.value.last_validated_at || 'Not yet checked'}`),
                     props.isOwner && current.value.status === 'REVOKED' && action('Start new enrollment', newInstallation, blocked.value || unknown.value),
                     current.value.status === 'ACTIVE' && action('Check this installation online', () => command(`${root}/current/validate`, {}, 'Current installation checked online.'), blocked.value || unknown.value),
-                ]) : h('p', 'No trusted installation proof was found for this browser. Ask the Owner to register it or recover an existing registration.'),
+                ]) : h('p', 'A new phone or web address needs a new setup. Records kept only on a missing phone may be lost. Tell the owner which sales or payments are unknown. Do not enter them again.'),
+                !current.value && h('p', 'No trusted installation proof was found for this browser. Ask the Owner to register it or recover an existing registration.'),
                 props.isOwner && !current.value && h('form', { onSubmit: register, class: 'commercial-form' }, [
                     field('device-name', 'Name for this browser', name.value, value => { name.value = value; }, { required: true, maxlength: 100, disabled: blocked.value || unknown.value }),
                     submit('Register this browser', blocked.value || unknown.value, { loading: pending.value }),

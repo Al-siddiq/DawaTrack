@@ -113,3 +113,15 @@ Use the existing authenticated Shop API and CSRF rules. All paths below are rela
 - GET exceptions?page=1 returns items and more, ten per page, for the active generation. The price review fingerprint covers what the owner saw.
 - POST resolve takes id (original operation UUID), decision and reason. MATCH also requires target (existing payment UUID). CORRECT requires review (the fingerprint). DISMISS posts nothing. Successful replies include decision_id and nullable result_id. Reload after REVIEW_CHANGED or a lost reply. A repeated saved choice with the same reason and target returns its existing result.
 - POST progress takes provision_id, marker, generation, pending and ids (up to 100 operation UUIDs). A valid device proof is required. The resolved list contains only operation_id and decision for this actor and device. This request never sends a business command or advances the cursor.
+
+## Phase 10 WP10
+
+Authenticated Shop POST routes under /api/v1/shop/sync/ use the existing CSRF, throttle and no-store response rules.
+
+- count-hold takes provision_id, marker and action. Probe before pause or release. Echo generation and version, plus cursor, sequence and zero pending for pause.
+- count-plan takes scope and id. Send the returned proof and an exclude object mapping unavailable device UUIDs to reasons with the existing start request. The later per-device challenge remains separate.
+- count-sheet takes id, scope, provision_id and marker. count-upload also takes revision and values keyed by cash or product UUID. Use decimal strings. Reload after an uncertain response. [Verification](../Phase-10/WP10_Verification.md)
+
+## Phase 10 WP11 recovery
+
+Authenticated, CSRF-protected POST `/api/v1/shop/sync/check-work` shares the download rate limit. Supply provision_id and marker. Optional records is a list of up to 50 objects with id and hash, the lowercase SHA-256 hex digest of the canonical v1 command. Never send a command body to this route. The response includes supported app, schema, protocol and command versions, pilot availability, device, generation, minimum grant version, last sequence, continuity and ordered results. REVIEW discloses only the submitted ID and state. No posting, receipt creation or cursor movement occurs. GET status also includes generation. See [WP11](../Phase-10/WP11_Contract.md).

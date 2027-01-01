@@ -272,3 +272,11 @@ dialog.local-trading {
     button { min-height: 44px; white-space: normal; }
     :focus-visible { outline: 3px solid #996000; outline-offset: 3px; }
 }
+
+.physical-counts {
+    overflow-wrap: anywhere;
+    label, input { display: block; width: 100%; }
+    input, button, summary { padding: .65rem; margin-block: .4rem; }
+    button, summary { cursor: pointer; }
+    details { margin-block: 1rem; }
+}

@@ -156,3 +156,10 @@ After all WP1/WP2 migrations: `2026-11-16-100000_AddPhaseSevenStockVarianceForei
 ## Phase 10 WP6
 
 2026-12-30-120000 CreateSyncReceipts — [paired MySQL SQL](sql/phase-10/20261230_120000_sync_receipts.sql). Apply once after WP5. Pause provisioning during the upgrade. Adds and initializes the minimum valid version on existing provisions before creating sync_receipts. MySQL DDL can partially commit. Inspect each completed statement before recovery. Down refuses populated receipts. [Verification](../Phase-10/WP6_Verification.md).
+
+## Phase 10 WP9 and WP10
+
+- 2026-12-31-090000 CreateSyncReviews adds encrypted evidence, immutable decisions and reported progress. [WP9 SQL](sql/phase-10/20261231_090000_sync_reviews.sql)
+- 2026-12-31-110000 AddCountHolds follows WP9. [WP10 SQL](sql/phase-10/20261231_110000_count_holds.sql) · [Installation and recovery](../Phase-10/WP10_Verification.md)
+
+Use CI4 or the paired SQL once per migration. Check partial MySQL DDL before retry. Preserve populated state.

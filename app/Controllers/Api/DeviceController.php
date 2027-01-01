@@ -10,6 +10,7 @@ use App\Modules\Device\Application\OfflineTrust;
 use App\Modules\Device\Application\DeviceService;
 use App\Modules\Device\Infrastructure\DeviceQuery;
 use App\Modules\Sync\Application\ShopDownload;
+use App\Modules\Reconciliation\Application\{CashControlInput, ControlService, CountReadiness, ReadinessProof};
 use Config\Services;
 
 final class DeviceController extends CommercialController
@@ -105,6 +106,48 @@ final class DeviceController extends CommercialController
         });
     }
 
+    public function counting(string $action)
+    {
+        return $this->execute(function ($context) use ($action) {
+            $input = $this->input();
+            $access = $this->access();
+            $changes = Services::changeSequenceService();
+            $gate = new CountReadiness(db_connect(),$changes);
+            if ($action === 'count-hold') {
+                return $this->ok($access->mutate($context, [], fn () =>
+                    $gate->transition($context,$this->trust(),$this->proof(),$input)));
+            }
+            $scope = $input['scope'] ?? null;
+            if (!in_array($scope,['CASH','STOCK','FULL'],true)) {
+                throw new ApiException('VALIDATION_FAILED','Choose a shop check.',422);
+            }
+            $secret = (string)config('Encryption')->key;
+            $proof = new ReadinessProof($secret);
+            if ($action === 'count-plan') {
+                CashControlInput::only($input,['scope','id']);
+                return $this->ok($access->mutate($context,['reconciliation.view','reconciliation.start'],fn () =>
+                    $gate->plan($context,$scope,CashControlInput::uuid($input['id'] ?? null),$proof)));
+            }
+            if (!CountReadiness::sheetsEnabled()) {
+                throw new ApiException('UNSUPPORTED_COMMAND','Use the online count in this shop.',409);
+            }
+            $service = new ControlService(db_connect(),$access,Services::auditService(),$changes,$secret,$scope);
+            return $this->ok($service->sheet($context,$this->proof(),$input,$action === 'count-upload'));
+        });
+    }
+
+    public function checkWork()
+    {
+        return $this->execute(function ($context) {
+            $check = new \App\Modules\Sync\Application\RecoveryCheck(db_connect(), $this->access(),
+                $this->trust(), Services::changeSequenceService());
+            return $this->ok($check->run($context, $this->proof(), $this->input()) + [
+                'trading' => $this->tradingPilot(), 'movements' => $this->movementPilot(),
+                'expense' => $this->expensePilot() || $this->movementPilot(),
+            ]);
+        });
+    }
+
     public function progress()
     {
         return $this->execute(fn ($context) => $this->ok($this->reviews()->report($context, $this->proof(), $this->input())));
@@ -175,6 +218,16 @@ final class DeviceController extends CommercialController
     {
         return $this->execute(function ($context) {
             $status = $this->trust()->status($context, $this->proof());
+            $device = $this->query()->authenticated($context,$this->proof());
+            $status['generation'] = db_connect()->table('sync_generations')->where('status', 'ACTIVE')
+                ->get()->getRowArray()['generation_uuid'] ?? null;
+            $status['device'] = $device['public_id'] ?? null;
+            $active = db_connect()->table('reconciliation_sessions')->select('public_id,status')->where([
+                'tenant_id'=>$context->tenantId,'shop_id'=>$context->shopId,'control_kind'=>'STANDARD',
+            ])->whereIn('status',['COUNTING','COUNTS_COMMITTED','REVIEW'])->get()->getResultArray();
+            $status['count_active'] = (bool)$active;
+            $status['counting'] = array_values(array_map(static fn ($row) => hash('sha256',$row['public_id']),
+                array_filter($active,static fn ($row) => $row['status'] === 'COUNTING')));
             $status['expense_pilot'] = $this->expensePilot();
             $status['view'] = Services::changeSequenceService()->viewStamp($context->tenantId, $context->shopId);
             return $this->ok($status);
