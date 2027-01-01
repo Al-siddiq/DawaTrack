@@ -93,13 +93,24 @@ final class OfflineTrust
 
     public function downloadScope(ShopContext $context, ?string $cookie, string $id, string $marker): array
     {
+        return $this->confirmedProfile($context, $cookie, $id, $marker, true);
+    }
+
+    /** Only negotiate transport for earlier commands. Never authorise cached data or new entries. */
+    public function exchangeDevice(ShopContext $context, ?string $cookie, string $id, string $marker): array
+    {
+        return $this->confirmedProfile($context, $cookie, $id, $marker, false)[0];
+    }
+
+    private function confirmedProfile(ShopContext $context, ?string $cookie, string $id, string $marker, bool $fresh): array
+    {
         $device = $this->device($context, $cookie, true);
         $row = $this->db->table('offline_user_provisions')->where([
             'tenant_id' => $context->tenantId, 'shop_id' => $context->shopId,
             'registered_device_id' => $device['id'], 'membership_id' => $context->membershipId,
             'user_id' => $context->userId, 'public_id' => $id, 'status' => 'ACTIVE',
         ])->get()->getRowArray();
-        if (!$row || self::marker($row) !== $marker || $row['offline_authorized_until'] <= UtcTimestamp::now()) {
+        if (!$row || self::marker($row) !== $marker || ($fresh && $row['offline_authorized_until'] <= UtcTimestamp::now())) {
             throw new ApiException('PROVISION_CHANGED', 'Check your offline PIN settings online.', 409);
         }
         $member = $this->db->table('tenant_memberships')->where('id', $context->membershipId)->get()->getRowArray();

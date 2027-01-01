@@ -529,6 +529,19 @@ final class PlatformAccessTest extends CIUnitTestCase
             $cash = fn ($n) => $make($n, 'sale.complete', ['items' => [$item('6.0000')], 'cash_amount' => '6000.00', 'transfer_amount' => '0.00']);
             self::assertSame('ACCEPTED', $send($cash(6))['state']);
             self::assertSame('-3.0000', $db->table('stock_positions')->get()->getRowArray()['expected_quantity']);
+            // V22 checkpoint before price changes and corrections. Compare each decimal fact exactly.
+            $shop = ['tenant_id' => $context->tenantId, 'shop_id' => $context->shopId];
+            $facts = fn ($table, $field) => array_column($db->table($table)->where($shop)->orderBy('id')->get()->getResultArray(), $field);
+            self::assertSame(['7000.00','6000.00'], $facts('sales', 'total_amount'));
+            self::assertSame(['1000.00','1000.00','6000.00'], $facts('sale_payments', 'amount'));
+            self::assertSame(['5000.00'], $facts('receivables', 'original_amount'));
+            self::assertSame(['2000.00'], $facts('debt_payments', 'amount'));
+            self::assertSame(['2000.00'], $facts('debt_payment_allocations', 'amount'));
+            self::assertSame(['-7.0000','-6.0000'], $facts('stock_movements', 'quantity_delta'));
+            self::assertSame(6, $db->table('sync_receipts')->where($shop)->countAllResults());
+            self::assertSame(4, $db->table('sync_receipts')->where($shop + ['state'=>'ACCEPTED'])->countAllResults());
+            self::assertSame(6, (int) $db->table('device_sync_cursors')->where($shop)->get()->getRowArray()['last_pushed_client_sequence']);
+            self::assertSame(2, $db->table('audit_events')->where($shop + ['action_code'=>'sale.posted'])->countAllResults());
             $db->query("UPDATE products SET current_selling_price='1200.00' WHERE id=2");
             self::assertSame('SALE_PRICE_PERMISSION_REQUIRED', $send($conflict = $cash(7))['code']);
             $db->query("UPDATE products SET status='INACTIVE' WHERE id=2");
@@ -778,7 +791,7 @@ final class PlatformAccessTest extends CIUnitTestCase
             $send = fn ($cmd, $lookup = false) => $service->run($context, $proof, $parse($raw($cmd)), $lookup);
             $one = $make(1);
             self::assertSame('ACCEPTED', $send($one)['state']);
-            $check = new \App\Modules\Sync\Application\RecoveryCheck($db, new CommercialAccess($db, $audit), $trust, $changes);
+            $check = new \App\Modules\Sync\Application\RecoveryCheck($db, $trust, $changes);
             $item = (object) ['id' => $one['operation_id'], 'hash' => bin2hex($parse($raw($one))->hash)];
             $scope = ['provision_id' => $grant['id'], 'marker' => $grant['marker']];
             $compare = fn () => $check->run($context, $proof, $scope + ['records' => [$item]]);
@@ -805,6 +818,18 @@ final class PlatformAccessTest extends CIUnitTestCase
             $item->hash = str_repeat('0', 64);
             self::assertSame('REVIEW', $compare()['results'][0]['state']);
             $item->hash = bin2hex($parse($raw($one))->hash);
+            $db->query("UPDATE subscriptions SET ends_at='2001-01-01'");
+            self::assertSame('1', $check->run($context, $proof, $scope)['last']);
+            $this->rejects($compare, 403);
+            $db->query("UPDATE subscriptions SET ends_at='2099-01-01'");
+            $db->query("UPDATE offline_user_provisions SET offline_authorized_until='2001-01-01'");
+            self::assertSame('1', $check->run($context, $proof, $scope)['last']);
+            $this->rejects($compare, 409);
+            $this->rejects(fn () => $download->run($context, $proof, 'bootstrap', $scope + ['token'=>null]), 409);
+            $this->rejects(fn () => $check->run($context, null, $scope), 409);
+            $db->query("UPDATE offline_user_provisions SET status='REVOKED'");
+            $this->rejects(fn () => $check->run($context, $proof, $scope), 409);
+            $db->query("UPDATE offline_user_provisions SET status='ACTIVE',offline_authorized_until='2099-01-01'");
             $db->query('UPDATE sync_receipts SET actor_user_id=999');
             self::assertSame('REVIEW', $compare()['results'][0]['state']);
             $db->query('UPDATE sync_receipts SET actor_user_id=?', [$context->userId]);

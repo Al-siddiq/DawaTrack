@@ -1043,6 +1043,6 @@ The roadmap preserves the approved stack and schema, complete white-label/custom
 
 The Owner verified the integration scenarios and accepted WP1–7. See the [Phase 9 closure record](acceptance/2026-12-28-phase-09-owner-closure.md). See the [Admin operations and security handover](Phase-9/WP7_Operations.md) and [verification register](Phase-9/WP7_Manual_Verification.md). No new permission, schema or Phase 10 work.
 
-## Phase 10 WP10 review
+## Phase 10 WP12 review
 
-[WP9 accepted](acceptance/2026-12-31-phase-10-wp9-owner-acceptance.md). [WP10 controls](Phase-10/WP10_Contract.md) are under review. Complete [V15–V17](Phase-10/WP10_Verification.md) before acceptance. Production rollout remains separate.
+[WP11 accepted](acceptance/2027-01-01-phase-10-wp11-owner-acceptance.md). [Integrated verification](Phase-10/WP12_Evidence.md) has started on synthetic restores. [Release and closure](Phase-10/WP12_Release.md) remain pending field evidence and owner sign-off.

@@ -2,7 +2,7 @@
 
 [Strategic plan](Phase_10_Strategic_Implementation_Plan.md) · [Decision register](Phase_10_Offline_Operations_Decision_Register.md)
 
-All packages and cases are pending. The first package in each row owns the decision. Other packages enforce or verify it. WP1 specifies every command and WP12 reruns the complete register.
+See [WP12 evidence](WP12_Evidence.md) for dated results and remaining release checks. The first package in each row owns the decision. Other packages enforce or verify it. WP1 specifies every command and WP12 reruns the complete register.
 
 ## Decision ownership
 

@@ -6,7 +6,7 @@ namespace App\Modules\Sync\Application;
 
 use App\Exceptions\ApiException;
 use App\Modules\Device\Application\{DeviceInput, OfflineTrust};
-use App\Modules\Sales\Application\CommercialAccess;
+use App\Modules\Reconciliation\Application\ControlScopeGuard;
 use App\Modules\TenantShop\Infrastructure\ShopContext;
 use CodeIgniter\Database\BaseConnection;
 
@@ -15,7 +15,6 @@ final class RecoveryCheck
 {
     public function __construct(
         private BaseConnection $db,
-        private CommercialAccess $access,
         private OfflineTrust $trust,
         private ChangeSequenceService $changes,
     ) {}
@@ -42,8 +41,19 @@ final class RecoveryCheck
         if (!is_string($input['marker'] ?? null) || !is_array($records) || !array_is_list($records) || count($records) > 50) {
             throw new ApiException('VALIDATION_FAILED', 'Check your saved records.', 422);
         }
-        return $this->access->mutate($c, [], function () use ($c, $proof, $input, $profile, $records) {
-            [$device] = $this->trust->downloadScope($c, $proof, $profile, $input['marker']);
+        if ($this->db->transDepth !== 0 || !$this->db->transBegin()) {
+            throw new \RuntimeException('Cannot start the device check.');
+        }
+        try {
+            [, $plan] = (new ControlScopeGuard($this->db))->lockForExchange($c, []);
+            if ($records) {
+                if (!$plan->permitsMutation()) {
+                    throw new ApiException($plan->mode, $plan->message, 403);
+                }
+                [$device] = $this->trust->downloadScope($c, $proof, $profile, $input['marker']);
+            } else {
+                $device = $this->trust->exchangeDevice($c, $proof, $profile, $input['marker']);
+            }
             $epoch = $this->changes->downloadBoundary();
             $history = self::history($this->db, (int) $device['id']);
             $cursor = $this->db->table('device_sync_cursors')->where(['registered_device_id' => $device['id'],
@@ -77,10 +87,17 @@ final class RecoveryCheck
                 }
                 $results[] = $result;
             }
-            return $history + ['generation' => $epoch['generation_uuid'], 'device' => $device['public_id'],
+            $response = $history + ['generation' => $epoch['generation_uuid'], 'device' => $device['public_id'],
                 'minimum' => (string) $provision['minimum_valid_version'],
                 'app' => [11], 'schema' => [6], 'protocol' => [1], 'commands' => [1], 'results' => $results];
-        });
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new \RuntimeException('Cannot complete the device check.');
+            }
+            return $response;
+        } catch (\Throwable $error) {
+            if ($this->db->transDepth) $this->db->transRollback();
+            throw $error;
+        }
     }
 
     private function verified(ShopContext $c, array $row, array &$detail): bool
