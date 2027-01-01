@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, money, message, has } from './commercial-ui.js';
 import { facts, selectField, useTradingConfirm } from './trading-ui.js';
@@ -23,7 +24,7 @@ export const FinancialMovementCorrectionPanel = {
     setup(props, { emit }) {
         const confirmation = useTradingConfirm();
         const heading = ref(null), source = ref(null), chain = ref(null), review = ref(null);
-        const busy = ref(false), saving = ref(false), online = ref(navigator.onLine);
+        const busy = ref(false), saving = ref(false), online = ref(backendOnline());
         const phase = ref('input'), error = ref(''), validation = ref({});
         const pending = ref(null), absent = ref(false), dirty = ref(false), storageAvailable = ref(true);
         const form = reactive({
@@ -263,15 +264,15 @@ export const FinancialMovementCorrectionPanel = {
             error.value = 'Re-enter the same details and use the same references. Review checks whether the earlier request was saved.';
         }
         function connection() {
-            online.value = navigator.onLine;
+            online.value = backendOnline();
             generation++; controller?.abort(); busy.value = false;
             if (pending.value) { phase.value = 'unknown'; review.value = null; error.value = 'Your connection changed before the result was confirmed. Check saved status with the same reference.'; }
             else if (!online.value) error.value = 'You are offline. Nothing is queued. Connect to continue.';
         }
-        window.addEventListener('online', connection);
-        window.addEventListener('offline', connection);
+        window.addEventListener('dt:connected', connection);
+        window.addEventListener('dt:disconnected', connection);
         watch([() => props.mode, () => props.sourcePublicId, () => props.recoveryScope, view, reversePermission, correctPermission, () => props.readOnly], initialize, { immediate: true });
-        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
 
         function chainView() {
             if (!chain.value) return null;

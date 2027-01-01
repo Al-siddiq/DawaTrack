@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { useTradingConfirm, facts, fieldSummary } from './trading-ui.js';
 import { UiLoading } from './ui/index.js';
 import { useNavigationGuard } from '../shared/workspace-navigation.js';
@@ -7,7 +8,7 @@ export const ReturnEditor = {
     props: { record: Object, permissions: { type: Array, default: () => [] }, readOnly: Boolean }, emits: ['open', 'busy'],
     setup(props, { emit }) {
         const confirmation = useTradingConfirm(), validation = ref({});
-        const quantities = reactive({}), ids = reactive({}), pending = ref(false), error = ref(''), notice = ref(''), estimate = ref(null), review = ref(null), reason = ref(''), discardReason = ref(''), confirmed = ref(false), unknown = ref(false), online = ref(navigator.onLine);
+        const quantities = reactive({}), ids = reactive({}), pending = ref(false), error = ref(''), notice = ref(''), estimate = ref(null), review = ref(null), reason = ref(''), discardReason = ref(''), confirmed = ref(false), unknown = ref(false), online = ref(backendOnline());
         const payment = reactive({ cash_amount: '0.00', transfer_amount: '0.00' });
         const canWrite = computed(() => has(props.permissions, 'sale.return') && !props.readOnly && online.value && !pending.value && !unknown.value);
         const canonical = value => { const text = String(value ?? '').trim(); return /^0(?:\.0+)?$/.test(text) ? '' : text; };
@@ -15,8 +16,8 @@ export const ReturnEditor = {
         useNavigationGuard(() => unknown.value ? { hard: true, message: 'Check the saved return status before leaving this task.' } : dirty.value || review.value || payment.cash_amount !== '0.00' || payment.transfer_amount !== '0.00' || reason.value.trim() || discardReason.value.trim() ? { message: 'Your return edits are not saved. Keep editing, or leave these edits behind.' } : null);
         function hydrate() { for (const o of props.record.original_items ?? []) { const line = props.record.items.find(i => i.original_sale_item_public_id === o.public_id); quantities[o.public_id] = line?.quantity ?? ''; ids[o.public_id] = line?.public_id ?? crypto.randomUUID(); } estimate.value = null; review.value = null; confirmed.value = false; }
         watch(() => props.record, hydrate, { immediate: true });
-        const connection = () => { online.value = navigator.onLine; };
-        onMounted(() => { window.addEventListener('online', connection); window.addEventListener('offline', connection); }); onUnmounted(() => { window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        const connection = () => { online.value = backendOnline(); };
+        onMounted(() => { window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection); }); onUnmounted(() => { window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         async function run(fn) { if (pending.value) return; pending.value = true; emit('busy', true); error.value = ''; notice.value = ''; validation.value = {}; try { await fn(); } catch (e) { validation.value = e.details || {}; error.value = `${message(e)} Your entries are retained.`; } finally { pending.value = false; emit('busy', false); } }
         async function save(event) {
             event.preventDefault(); if (!canWrite.value) return;

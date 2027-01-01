@@ -1,3 +1,5 @@
+import { checkBackend, observeReply } from './connectivity.js';
+
 // Additive upgrades only. Preserve grants by version for recovery.
 const utf8 = new TextEncoder();
 const clock = value => Date.parse(value.replace(' ', 'T') + 'Z');
@@ -197,10 +199,18 @@ export async function refreshTrust() {
     const before = await profiles();
     if (!before.length) return;
     const start = Date.now();
-    const response = await fetch('/api/v1/shop/sync/status', {
-        headers: { Accept: 'application/json' }, cache: 'no-store', redirect: 'error',
-    });
-    const result = await response.json();
+    let response, result;
+    try {
+        response = await fetch('/api/v1/shop/sync/status', {
+            headers: { Accept: 'application/json' }, cache: 'no-store', redirect: 'error',
+            signal: AbortSignal.timeout?.(10000),
+        });
+        result = await response.json();
+        observeReply(response, result);
+    } catch (error) {
+        checkBackend();
+        throw error;
+    }
     const deny = ['BLOCKED', 'CLOSED', 'RESOURCE_NOT_FOUND', 'DEVICE_PROOF_REQUIRED'].includes(result.error?.code);
     if (!deny && (!response.ok || !result.success)) return;
     const store = db();

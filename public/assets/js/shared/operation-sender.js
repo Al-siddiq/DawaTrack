@@ -1,3 +1,4 @@
+import { canSync, checkBackend } from './connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 
 const messages = {
@@ -17,12 +18,17 @@ export function operationSender(work, signal, notice, automatic = true) {
         method: 'POST', body: JSON.stringify(body), signal, cache: 'no-store',
     })).data;
 
+    async function requireConnection(manual) {
+        if (manual && !signal.aborted && !document.hidden) await checkBackend();
+        if (signal.aborted || document.hidden || !canSync()) throw Error('Connect to check your saved records.');
+    }
+
     async function drain(manual) {
-        if (signal.aborted || document.hidden || !navigator.onLine) throw Error('Connect to check your saved records.');
+        await requireConnection(manual);
         const caps = await work.negotiate(post);
         let attention = false;
         for (;;) {
-            if (signal.aborted || document.hidden || !navigator.onLine) throw Error('Connect to check your saved records.');
+            if (signal.aborted || document.hidden || !canSync()) throw Error('Connect to check your saved records.');
             const job = await work.claim(owner, manual, caps);
             if (job.stop === 'empty') return attention;
             if (job.stop) throw Error(messages[job.stop]);
@@ -53,7 +59,7 @@ export function operationSender(work, signal, notice, automatic = true) {
 
     let lastReport = 0;
     async function report(force = false) {
-        if (signal.aborted || !navigator.onLine || document.hidden || (!force && Date.now() - lastReport < 60000)) return;
+        if (signal.aborted || !canSync() || document.hidden || (!force && Date.now() - lastReport < 60000)) return;
         try {
             await work.reportProgress(post);
             lastReport = Date.now();
@@ -72,14 +78,17 @@ export function operationSender(work, signal, notice, automatic = true) {
         return running;
     }
     function wake() {
-        if (signal.aborted || !navigator.onLine || document.hidden || running) return;
+        if (signal.aborted || !canSync() || document.hidden || running) return;
         send().then(review => { if (review) notice('A saved record needs checking.'); })
             .catch(error => { if (!signal.aborted) notice(error.message); });
     }
-    if (automatic) for (const event of ['online', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
+    if (automatic) for (const event of ['dt:backend-ready', 'focus', 'dt:operation-saved']) window.addEventListener(event, wake, { signal });
     const timer = automatic ? setInterval(wake, 15000) : null;
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });
-    send.recover = () => work.negotiate(post, true);
+    send.recover = async () => {
+        await requireConnection(true);
+        return work.negotiate(post, true);
+    };
     send.report = report;
     return send;
 }

@@ -13,8 +13,17 @@ const settle=async()=>{await sleep();await nextTick();await sleep();};
 let calls=[];
 const uuid='01234567-89ab-4cde-8fab-0123456789ab',product='11234567-89ab-4cde-8fab-0123456789ab',item='21234567-89ab-4cde-8fab-0123456789ab';
 let draft={public_id:uuid,status:'DRAFT',occurred_at:'2026-11-03 12:00:00.000000',updated_at:'2026-11-03 12:00:00.000001',total_amount:'0.00',items:[]};
-let stale=false;
+let stale=false, reached=true;
+globalThis.Event = window.Event;
+globalThis.BroadcastChannel = window.BroadcastChannel;
+window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+window.HTMLDialogElement.prototype.close ??= function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+const connection=await import(`${repo}/resources/js/shared/connectivity.js`);
 globalThis.fetch=async(path,options)=>{
+ if(path==='/api/v1/health/live') {
+  if(!reached)throw new TypeError('unreachable');
+  return Response.json({success:true,data:{status:'ok'}});
+ }
  const body=options.body?JSON.parse(options.body):null; calls.push({path,method:options.method??'GET',body});
  if(stale && options.method==='PUT')return new Response(JSON.stringify({success:false,error:{code:'DRAFT_STALE',message:'This record changed. Reload its current state before editing.'}}),{status:409});
  let data,meta={};
@@ -29,20 +38,27 @@ globalThis.fetch=async(path,options)=>{
 };
 const {CustomerPanel}=await import(`${repo}/resources/js/components/customer-panel.js`);
 let app=createApp(CustomerPanel,{permissions:['customer.view','customer.manage'],readOnly:false});app.mount('#test');await settle();
-const button=label=>[...document.querySelectorAll('button')].find(button=>button.textContent===label);
-button('Create Customer').click();await settle();assert(document.querySelector('#customer-name'));assert.equal(document.querySelector('#customer-phone'),null);assert.equal(document.querySelector('#customer-notes'),null);app.unmount();
+const button=label=>[...document.querySelectorAll('button')].find(button=>button.querySelector('.ui-button-content')?.textContent===label);
+button('Add customer').click();await settle();assert(document.querySelector('#customer-name'));assert.equal(document.querySelector('#customer-phone'),null);assert.equal(document.querySelector('#customer-notes'),null);app.unmount();
 const {SaleDraftPanel}=await import(`${repo}/resources/js/components/sale-draft-panel.js`);
-app=createApp(SaleDraftPanel,{permissions:['sale.view','sale.record'],readOnly:false});app.mount('#test');await settle();button('Start new Sale').click();await settle();
-assert(location.hash===`#sale-draft/${uuid}`);assert(document.body.textContent.includes('No Products in this draft.'));
+app=createApp(SaleDraftPanel,{permissions:['sale.view','sale.record'],readOnly:false});app.mount('#test');await settle();button('New sale').click();await settle();
+assert(location.hash===`#sale-draft/${uuid}`);assert(document.body.textContent.includes('Your basket is empty.'));
 function input(id,value,event='input'){const el=document.getElementById(id);assert(el,id);el.value=value;el.dispatchEvent(new window.Event(event,{bubbles:true}));}
 input('sale-product',product,'change');input('sale-quantity','1.5');document.getElementById('sale-quantity').closest('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle();assert(document.body.textContent.includes('₦150.00'));
-input('sale-cash_amount','75.00');input('sale-transfer_amount','25.00');input('sale-due_date','2026-12-01');document.getElementById('sale-cash_amount').closest('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle();assert(document.body.textContent.includes('Preparation estimate'));
+input('sale-cash_amount','75.00');input('sale-transfer_amount','25.00');input('sale-due_date','2026-12-01');document.getElementById('sale-cash_amount').closest('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle();assert(document.body.textContent.includes('4. Check and save'));
 assert.equal(calls.find(c=>c.path.endsWith('/preview')).body.expected_updated_at,draft.updated_at);
-input('sale-cash_amount','80.00');await settle();assert(!document.body.textContent.includes('Preparation estimate'));
-button('Reload saved draft').click();await settle();assert.equal(document.getElementById('sale-cash_amount').value,'0.00');assert.equal(document.getElementById('sale-due_date').value,'');assert(document.body.textContent.includes('Paracetamol'));
+input('sale-cash_amount','80.00');await settle();assert(!document.body.textContent.includes('4. Check and save'));
+button('Reload saved sale details').click();await settle();button('Leave without saving').click();await settle();assert.equal(document.getElementById('sale-cash_amount').value,'0.00');assert.equal(document.getElementById('sale-due_date').value,'');assert(document.body.textContent.includes('Paracetamol'));
 button('Edit line').click();await settle();stale=true;input('sale-quantity','2');document.getElementById('sale-quantity').closest('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle();assert(document.querySelector('[role=alert]').textContent.includes('Reload'));assert.equal(document.getElementById('sale-quantity').value,'2');
-Object.defineProperty(window.navigator,'onLine',{value:false,configurable:true});window.dispatchEvent(new window.Event('offline'));await settle();assert(button('Save basket item').disabled);assert(button('Review Sale').disabled);
+Object.defineProperty(document,'hidden',{value:false,configurable:true});
+connection.startConnectivity();await connection.checkBackend();
+Object.defineProperty(window.navigator,'onLine',{value:false,configurable:true});window.dispatchEvent(new window.Event('offline'));await settle();assert.equal(connection.backendOnline(),true);
+assert(!button('Save basket item').disabled);
+reached=false;await connection.checkBackend();await settle();assert(button('Save basket item').disabled);assert(button('Review sale').disabled);
 assert(!calls.some(c=>c.path.endsWith('/post')));app.unmount();
 Object.defineProperty(window.navigator,'onLine',{value:true,configurable:true});
-app=createApp(SaleDraftPanel,{permissions:['sale.view'],readOnly:true});app.mount('#test');await settle();assert(!button('Add to basket'));assert(!button('Discard draft'));assert(!button('Review Sale'));app.unmount();
+reached=true;await connection.checkBackend();
+Object.defineProperty(document,'hidden',{value:true,configurable:true});
+document.dispatchEvent(new window.Event('visibilitychange'));
+app=createApp(SaleDraftPanel,{permissions:['sale.view'],readOnly:true});app.mount('#test');await settle();assert(!button('Add to basket'));assert(!button('Discard unfinished sale'));assert(!button('Review sale'));app.unmount();
 console.log('PASS: mocked DOM customer privacy; persistent draft identity; exact-string basket input; versioned preview; transient reset; stale error retention; offline/read-only controls; no posting. This is not browser or HTTP acceptance.');

@@ -2,7 +2,7 @@
 
 **1 January 2027 · HOLD · Phase 10 remains open**
 
-[WP11 accepted](../acceptance/2027-01-01-phase-10-wp11-owner-acceptance.md) · [Evidence V01–V22](WP12_Evidence.md) · [Measurements](WP12_Capacity.md) · [Test lab](WP12_Lab.md) · [Trader guide](WP12_Trader_Guide.md)
+[WP11 accepted](../acceptance/2027-01-01-phase-10-wp11-owner-acceptance.md) · [Evidence V01–V22](WP12_Evidence.md) · [Measurements](WP12_Capacity.md) · [Test lab](WP12_Lab.md) · [Trader guide](WP12_Trader_Guide.md) · [Backend connectivity](WP12_Connectivity.md)
 
 ## Security and privacy review
 
@@ -28,7 +28,7 @@ Ask what was last saved, which phone and user were involved, whether a receipt a
 
 | Decision | State |
 |---|---|
-| Engineering evidence | Local runs recorded. Eight legacy scripts and field checks remain open. |
+| Engineering evidence | Local runs recorded. Seven legacy scripts and field checks remain open. |
 | Pilot, deployment and rollback rehearsal | Pending on intended hosting, both domains and representative hardware |
 | Security and integrity sign-off | Pending review and retest |
 | Owner acceptance of Phase 10 | Pending explicit decision on the completed register |

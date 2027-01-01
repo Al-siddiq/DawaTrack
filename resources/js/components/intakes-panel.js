@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { LocalTrading } from './local-trading.js';
 import { useNavigationGuard } from '../shared/workspace-navigation.js';
 import { apiRequest } from '../api/http-client.js';
@@ -8,11 +9,11 @@ const { h, ref, computed, onMounted, onUnmounted } = window.Vue;
 export const IntakesPanel = {
     props: { recoveryScope: String, intakes: Object, inventory: Object, readOnly: Boolean },
     setup(props) {
-        const confirmation = useTradingConfirm(), online = ref(navigator.onLine), search = ref(''), checked = ref(false);
-        const connection = () => { online.value = navigator.onLine; };
+        const confirmation = useTradingConfirm(), online = ref(backendOnline()), search = ref(''), checked = ref(false);
+        const connection = () => { online.value = backendOnline(); };
         const choices = useUiList(async (query, signal) => { const r = await apiRequest(`/api/v1/shop/products?${new URLSearchParams({ ...query, status: 'ACTIVE', stock_state: 'ALL' })}`, { signal }); return { rows: r.data, pagination: r.meta.pagination }; }, { perPage: 50 });
-        onMounted(() => { window.addEventListener('online', connection); window.addEventListener('offline', connection); if (props.intakes.canWrite && online.value) choices.load(1, { search: '' }); });
-        onUnmounted(() => { window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onMounted(() => { window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection); if (props.intakes.canWrite && online.value) choices.load(1, { search: '' }); });
+        onUnmounted(() => { window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         const busy = computed(() => props.intakes.pending || props.intakes.loading || props.inventory.pending);
         useNavigationGuard(() => props.intakes.uncertain ? { hard: true, message: 'Check whether this delivery was saved before leaving this task.' } : null);
         const operationBlocked = computed(() => busy.value || props.readOnly || !online.value || props.intakes.uncertain);

@@ -49,7 +49,7 @@ assert.ok(dashboard.includes('view_reconciliation_report === true'), 'Reconcilia
 assert.ok(dashboard.includes('profit_visible') && dashboard.includes('variance_visibility'), 'Source privacy masks are preserved');
 assert.ok(dashboard.includes("per_page: '1'"), 'Dashboard uses summary-only WP2 pages');
 assert.ok(dashboard.includes('new AbortController()'), 'Requests are cancellable');
-assert.ok(dashboard.includes("addEventListener('offline'") && dashboard.includes("addEventListener('online'"), 'Offline and online transitions are handled');
+assert.ok(dashboard.includes("addEventListener('dt:disconnected'") && dashboard.includes("addEventListener('dt:connected'"), 'Offline and online transitions are handled');
 assert.ok(home.includes('OperationalDashboardPanel'), 'Dashboard is integrated into Shop Home');
 assert.ok(home.indexOf("'ui-home-intro'") < home.indexOf('canViewReports.value && h(OperationalDashboardPanel'), 'Personal greeting is the first Home section');
 assert.ok(home.indexOf('canViewReports.value && h(OperationalDashboardPanel') < home.indexOf('unfinishedSalesSection(),'), 'Shop overview follows the greeting and precedes unfinished sales');

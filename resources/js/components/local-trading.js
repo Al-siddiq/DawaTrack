@@ -1,3 +1,4 @@
+import { canSync } from '../shared/connectivity.js';
 import { watchStatus } from '../shared/sync-status.js';
 import { movements } from '../shared/movements.js';
 import { db, unlock, onLock, readOnly } from '../shared/offline-trust.js';
@@ -65,7 +66,7 @@ export const LocalTrading = {
                 form.hidden = true;
                 notice('Saved records may have changed. Check the slip before entering another transaction.');
                 if (!props.statusOnly) await watchStatus(summary, session.work, signal);
-                if (navigator.onLine) send().then(review => {
+                if (canSync()) send().then(review => {
                     if (review) notice('A saved record needs checking.');
                 }).catch(error => notice(error.message));
                 timer = setInterval(async () => {

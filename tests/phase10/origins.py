@@ -13,6 +13,12 @@ from phase10_wp12_capacity import Assets
 
 class Shop(Assets):
     def do_GET(self):
+        if self.path == '/api/v1/health/live' and not self.server.disconnected:
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"success":true,"data":{"status":"ok"}}')
+            return
         if self.path == '/' and self.server.denied:
             self.send_error(403)
             return
@@ -28,6 +34,40 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Shop) as server, sync_playwright() as
         url = f'http://{host}:{server.server_port}'
         page = context.new_page()
         page.goto(url)
+        errors = []
+        page.on('pageerror', lambda exc: errors.append(str(exc)))
+        page.add_script_tag(url='/assets/vendor/vue/vue.runtime.global.prod.js')
+        page.evaluate("""async () => {
+            const { WorkspaceShell } = await import('/assets/js/components/ui/workspace-shell.js');
+            const root = document.createElement('div');
+            document.body.append(root);
+            const navigation = { message:Vue.ref(''), pending:Vue.ref(null) };
+            Vue.createApp(WorkspaceShell, {title:'Test', area:location.hostname==='localhost'?'Shop':'Admin',
+                navigation}).mount(root);
+            window.hint = false;
+            Object.defineProperty(navigator, 'onLine', {get: () => hint});
+            window.link = await import('/assets/js/shared/connectivity.js');
+            link.startConnectivity();
+            window.change = async online => {
+                window.hint = online;
+                window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+                return link.checkBackend();
+            };
+            await link.checkBackend();
+        }""")
+        assert page.evaluate('change(false)')
+        assert page.evaluate('!navigator.onLine && link.backendOnline()')
+        server.disconnected = True
+        assert not page.evaluate('change(true)')
+        assert page.evaluate('navigator.onLine && !link.backendOnline()')
+        retry = page.get_by_role('button', name='Check connection')
+        retry.wait_for(timeout=3000)
+        server.disconnected = False
+        # No network event on an Apache restart. The first timed retry must recover.
+        page.wait_for_function('link.backendOnline()', timeout=9000)
+        assert not retry.count()
+        assert page.evaluate('change(false)')
+        assert not errors, errors
         assert page.evaluate("localStorage.getItem('test-origin')") is None
         page.evaluate("""async()=>{
             localStorage.setItem('test-origin', location.origin);
@@ -62,6 +102,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Shop) as server, sync_playwright() as
                 raise AssertionError('Unexpected offline response for ' + path)
             finally:
                 tab.close()
+        server.disconnected = False
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        page.get_by_text('Connection is back. Open your shop').wait_for(timeout=9000)
+        assert page.locator('h1').inner_text() == 'Your shop is locked'
         page.close()
-        print(host, 'PASS locked startup, origin isolation, private route bypass and 403')
+        print(host, 'PASS browser hints, backend outage, timed recovery, locked startup, origin isolation, private route bypass and 403')
     browser.close()

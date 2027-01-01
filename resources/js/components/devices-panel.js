@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { ExceptionReview } from './exception-review.js';
 import { LocalTrading } from './local-trading.js';
 import { OfflinePin } from './offline-pin.js';
@@ -17,7 +18,7 @@ export const DevicesPanel = {
     setup(props) {
         const current = ref(null), rows = ref([]), page = ref(1), pages = ref(0);
         const name = ref(''), reason = ref(''), error = ref(''), notice = ref('');
-        const loading = ref(true), pending = ref(false), unknown = ref(false), online = ref(navigator.onLine);
+        const loading = ref(true), pending = ref(false), unknown = ref(false), online = ref(backendOnline());
         const marker = ref(null), storageError = ref(false), edits = ref({});
         const confirmation = useTradingConfirm();
         const key = `dt:device-installation:${location.host}:${props.recoveryScope}`;
@@ -114,18 +115,19 @@ export const DevicesPanel = {
             await command(`${root}/${row.public_id}/revoke`, { reason: reason.value }, 'Device revoked.');
         }
         const connection = () => {
-            online.value = navigator.onLine;
+            online.value = backendOnline();
             if (!online.value) { current.value = null; rows.value = []; }
+            else if (!pending.value && !loading.value && !unknown.value) load();
         };
         onMounted(() => {
             try { readMarker(); } catch (e) { storageError.value = true; error.value = message(e); loading.value = false; return; }
             load();
-            window.addEventListener('online', connection);
-            window.addEventListener('offline', connection);
+            window.addEventListener('dt:connected', connection);
+            window.addEventListener('dt:disconnected', connection);
         });
         onUnmounted(() => {
-            window.removeEventListener('online', connection);
-            window.removeEventListener('offline', connection);
+            window.removeEventListener('dt:connected', connection);
+            window.removeEventListener('dt:disconnected', connection);
         });
         return () => h('section', { class: 'commercial-panel', 'aria-labelledby': 'devices-title' }, [
             h('h1', { id: 'devices-title' }, 'Shop devices'),
@@ -143,7 +145,7 @@ export const DevicesPanel = {
                 canCheck: !loading.value && !pending.value && online.value && !storageError.value,
             }),
             ...feedback(error.value, notice.value),
-            !online.value && h(UiInformationPanel, { title: 'Connect to check devices', message: 'Device management needs the internet. Previously displayed status has been cleared.' }),
+            !online.value && h(UiInformationPanel, { title: 'Connect to check devices', message: 'Connect to DawaTrack to manage devices. Previously displayed status has been cleared.' }),
             unknown.value && h(UiInformationPanel, { title: 'Check saved status', message: 'The reply was not confirmed. Refresh before another action. If registration saved without its browser proof, the Owner can use explicit recovery with the same installation reference.' }),
             action('Check saved status', load, loading.value || pending.value || !online.value),
             loading.value ? h(UiLoading, { label: 'Loading devices' }) : h('div', [

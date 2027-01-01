@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 import { UiAlert, UiButton, UiLoading, UiEmptyState } from './ui/index.js';
 
@@ -81,7 +82,7 @@ export const OperationalDashboardPanel = {
         const appliedFrom = ref('');
         const appliedTo = ref('');
         const refreshing = ref(false);
-        const offline = ref(!navigator.onLine);
+        const offline = ref(!backendOnline());
         let alive = true;
         const controllers = Object.create(null);
         const canSales = computed(() => props.permissions.includes('report.view'));
@@ -221,14 +222,14 @@ export const OperationalDashboardPanel = {
         const openShopReports = () => emit('navigate', '#shop-reports');
 
         onMounted(() => {
-            window.addEventListener('offline', onOffline);
-            window.addEventListener('online', onOnline);
+            window.addEventListener('dt:disconnected', onOffline);
+            window.addEventListener('dt:connected', onOnline);
             if (!offline.value && !blocked.value) refreshAll();
         });
         onUnmounted(() => {
             alive = false;
-            window.removeEventListener('offline', onOffline);
-            window.removeEventListener('online', onOnline);
+            window.removeEventListener('dt:disconnected', onOffline);
+            window.removeEventListener('dt:connected', onOnline);
             for (const controller of Object.values(controllers)) controller.abort();
         });
 

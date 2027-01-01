@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import {
   UiAccordion,
   UiBadge,
@@ -21,20 +22,20 @@ export const OwnerPanel = {
   props: { page: String, model: Object, readOnly: Boolean },
   setup(props) {
     const confirmation = useTradingConfirm();
-    const online = ref(navigator.onLine),
+    const online = ref(backendOnline()),
       search = ref(""),
       file = ref(null);
     const connection = () => {
-      online.value = navigator.onLine;
+      online.value = backendOnline();
     };
     onMounted(() => {
-      window.addEventListener("online", connection);
-      window.addEventListener("offline", connection);
+      window.addEventListener("dt:connected", connection);
+      window.addEventListener("dt:disconnected", connection);
     });
     onUnmounted(() => {
       props.model.staffForm.password = "";
-      window.removeEventListener("online", connection);
-      window.removeEventListener("offline", connection);
+      window.removeEventListener("dt:connected", connection);
+      window.removeEventListener("dt:disconnected", connection);
     });
     useNavigationGuard(() =>
       props.model.dnsChallenge.dns_record_value

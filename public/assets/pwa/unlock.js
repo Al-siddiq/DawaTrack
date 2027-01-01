@@ -1,3 +1,4 @@
+import { startConnectivity, canSync } from '/assets/js/shared/connectivity.js';
 import { countBook, showCounts } from '/assets/js/shared/count-sheets.js';
 import { db } from '/assets/js/shared/offline-trust.js';
 const counts = document.querySelector('#counts');
@@ -50,8 +51,13 @@ close.onclick = lock;
 account.onchange = lock;
 window.addEventListener('pagehide', lock);
 document.addEventListener('visibilitychange', () => { if (document.hidden) lock(); });
-window.addEventListener('online', () => {
+const reconnect = document.querySelector('main > a');
+window.addEventListener('dt:connection-status', () => {
+    reconnect.textContent = canSync() ? 'Connection is back. Open your shop' : 'Try again online';
+});
+window.addEventListener('dt:backend-ready', () => {
     lock();
+    if (!account.options.length) state.textContent = 'Open your shop to sign in.';
     refreshTrust().catch(() => {});
 });
 
@@ -119,8 +125,8 @@ async function show() {
                 (expired ? ' Check your access online.' : '');
             return;
         }
-        state.textContent = expired ? 'View only. Connect to the internet to check your access.' :
-            'Your PIN is correct. Connect to the internet to open your shop records.';
+        state.textContent = expired ? 'View only. Connect to DawaTrack to check your access.' :
+            'Your PIN is correct. Connect to DawaTrack to open your shop records.';
     } catch { lock(); }
 }
 setInterval(show, 5000);
@@ -194,11 +200,11 @@ form.onsubmit = async event => {
 };
 
 try {
-    if (navigator.onLine) refreshTrust().catch(() => {});
+    startConnectivity({ locked: true });
     for (const row of await profiles()) {
         if (!row.blocked) account.add(new Option(row.label, row.id));
     }
     if (account.options.length) lock();
 } catch {
-    state.textContent = 'Connect to the internet to check this device. Keep your saved data.';
+    state.textContent = 'Connect to DawaTrack to check this device. Keep your saved data.';
 }

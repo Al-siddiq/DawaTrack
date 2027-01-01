@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { useTradingConfirm, stateLabel } from './trading-ui.js';
 import { UiLoading } from './ui/index.js';
 import { useNavigationGuard } from '../shared/workspace-navigation.js';
@@ -8,12 +9,12 @@ export const CommercialActions = {
     setup(props, { emit }) {
         const confirmation = useTradingConfirm();
         let alive = true;
-        const pending = ref(false), error = ref(''), review = ref(null), reason = ref(''), confirmed = ref(false), unknown = ref(false), unknownKind = ref('REVERSAL'), online = ref(navigator.onLine);
+        const pending = ref(false), error = ref(''), review = ref(null), reason = ref(''), confirmed = ref(false), unknown = ref(false), unknownKind = ref('REVERSAL'), online = ref(backendOnline());
         useNavigationGuard(() => unknown.value ? { hard: true, message: 'Check the saved operation status before leaving this task.' } : reason.value.trim() || review.value ? { message: 'This correction is not saved. Keep reviewing, or leave these entries behind.' } : null);
         const returnId = ref(crypto.randomUUID()), reverseId = ref(crypto.randomUUID()), replacementId = ref(crypto.randomUUID());
         const disabled = computed(() => pending.value || props.readOnly || !online.value || unknown.value);
-        const connection = () => { online.value = navigator.onLine; };
-        onMounted(() => { window.addEventListener('online', connection); window.addEventListener('offline', connection); }); onUnmounted(() => { alive = false; window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        const connection = () => { online.value = backendOnline(); };
+        onMounted(() => { window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection); }); onUnmounted(() => { alive = false; window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         async function run(fn) { if (pending.value) return; pending.value = true; emit('busy', true); error.value = ''; try { await fn(); } catch (e) { error.value = message(e); } finally { pending.value = false; emit('busy', false); } }
         async function startReturn() { if (disabled.value) return; await run(async () => { try { const value = await send(`/api/v1/shop/sales/${props.sale.public_id}/returns`, 'POST', { public_id: returnId.value }); emit('open', value); } catch (e) { markUnknown(e, 'RETURN_DRAFT'); throw e; } }); }
         async function preview() { if (disabled.value) return; await run(async () => { review.value = await send(`/api/v1/shop/sales/${props.sale.public_id}/reversal-preview`, 'POST', {}); confirmed.value = false; }); }

@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { LocalTrading } from './local-trading.js';
 import { correctionHash } from './debt-correction-panel.js';
 import { apiRequest } from '../api/http-client.js';
@@ -16,7 +17,7 @@ export const DebtPaymentPanel = {
     props: { customerId: { type: String, required: true }, paymentId: { type: String, default: '' }, mode: { type: String, default: 'new' }, permissions: { type: Array, default: () => [] }, readOnly: { type: Boolean, default: true }, recoveryScope: { type: String, default: '' } },
     emits: ['navigate'],
     setup(props, { emit }) {
-        const confirmation = useTradingConfirm(), phase = ref('input'), busy = ref(false), saving = ref(false), dirty = ref(false), online = ref(navigator.onLine);
+        const confirmation = useTradingConfirm(), phase = ref('input'), busy = ref(false), saving = ref(false), dirty = ref(false), online = ref(backendOnline());
         const customer = ref(null), context = ref(null), review = ref(null), receipt = ref(null), history = ref([]), error = ref(''), validation = ref({}), heading = ref(null), statusAbsent = ref(false);
         const form = reactive({ public_id: crypto.randomUUID(), amount: '', channel: 'CASH', external_reference: '', allocation_mode: 'OLDEST_FIRST', reason: '' });
         const choices = reactive({}), bills = ref([]), billPage = ref(0), billPages = ref(0);
@@ -162,10 +163,10 @@ export const DebtPaymentPanel = {
             let total = 0n; for (const value of Object.values(choices)) { if (value === null) continue; const parsed = asKobo(value); if (parsed === null) return 'Check each chosen amount'; total += parsed; }
             return total > amount ? `${money(decimal(total - amount))} too much assigned` : `${money(decimal(amount - total))} left to assign`;
         });
-        const connection = () => { online.value = navigator.onLine; if (!online.value && props.mode !== 'new') { receipt.value = null; history.value = []; error.value = 'Connect to load customer payments.'; } };
-        window.addEventListener('online', connection); window.addEventListener('offline', connection);
+        const connection = () => { online.value = backendOnline(); if (!online.value && props.mode !== 'new') { receipt.value = null; history.value = []; error.value = 'Connect to load customer payments.'; } };
+        window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection);
         watch([() => props.mode, () => props.customerId, () => props.paymentId, view], () => initialize(), { immediate: true });
-        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         return () => h('section', { class: 'workspace commercial-workspace trading-screen ui-scope', 'aria-busy': busy.value || saving.value }, [
             h('h2', { ref: heading, tabindex: '-1' }, props.mode === 'new' ? 'Receive payment' : props.mode === 'history' ? 'Customer payments' : 'Saved customer payment'),
             action('Back to customer bills', () => confirmation.guard(() => go(`#customers/debt/${props.customerId}`)), busy.value || saving.value),

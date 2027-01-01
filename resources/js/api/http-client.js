@@ -1,3 +1,5 @@
+import { observeReply, checkBackend } from '../shared/connectivity.js';
+
 let activeMutations = 0;
 export const activeMutationCount = () => activeMutations;
 function mutationState(delta) {
@@ -50,6 +52,7 @@ export async function apiRequest(path, options = {}) {
         const csrfMeta = document.querySelector('meta[name="csrf-token"]');
         if (refreshedCsrfToken && csrfMeta) csrfMeta.content = refreshedCsrfToken;
         const payload = await response.json().catch(() => null);
+        if (!callerSignal?.aborted) observeReply(response, payload);
         if (response.status === 401) {
             securityRedirect('/auth?expired=1');
             throw new ApiError({ code: payload?.error?.code ?? 'SESSION_EXPIRED', message: 'Your session has expired. Please sign in again.', status: 401 });
@@ -71,6 +74,7 @@ export async function apiRequest(path, options = {}) {
         return payload;
     } catch (error) {
         if (error instanceof ApiError) throw error;
+        if (!callerSignal?.aborted) checkBackend();
         if (error.name === 'AbortError') throw new ApiError({ code: 'REQUEST_TIMEOUT', message: 'The request took too long. Please try again.', status: 0 });
         throw new ApiError({ code: 'NETWORK_ERROR', message: 'DawaTrack could not reach the server.', status: 0 });
     } finally {

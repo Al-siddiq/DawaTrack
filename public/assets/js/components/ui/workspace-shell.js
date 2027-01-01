@@ -1,3 +1,4 @@
+import { backendOnline, canSync, checkBackend, checkingConnection, connectionLabel } from '../../shared/connectivity.js';
 import { UiIcon, UiButton, UiAlert, UiSheet, UiDialog, UiNavigation } from './index.js';
 import { useNavigationGuard } from '../../shared/workspace-navigation.js';
 const { h, ref, watch, nextTick, onMounted, onBeforeUnmount } = window.Vue;
@@ -6,6 +7,15 @@ export const WorkspaceShell = {
     props: { title: { type: String, required: true }, parent: { type: String, default: '' }, backHash: { type: String, default: '' }, brandName: { type: String, default: 'DawaTrack' }, logo: { type: String, default: '' }, userName: { type: String, default: '' }, roleLabel: { type: String, default: '' }, area: { type: String, default: 'Shop' }, items: { type: Array, default: () => [] }, bottomItems: { type: Array, default: () => [] }, currentId: String, currentGroup: String, navigation: { type: Object, required: true }, trackEdits: Boolean },
     setup(props, { slots }) {
         const drawer = ref(false), root = ref(null), keyboardOpen = ref(false);
+        const status = ref('');
+        function connection() {
+            status.value = canSync() ? '' : connectionLabel();
+        }
+        onMounted(() => {
+            connection();
+            window.addEventListener('dt:connection-status', connection);
+        });
+        onBeforeUnmount(() => window.removeEventListener('dt:connection-status', connection));
         let observer = null;
         const baselines = new WeakMap(), dirty = new Map(), revisions = new WeakMap(), submissions = new WeakMap();
         const eligible = node => props.trackEdits && node?.matches?.('input,select,textarea') && !node.closest('.inventory-filters,.commercial-filters,.audit-filters,.intake-filters') && !['search','submit','button','hidden'].includes(node.type);
@@ -86,6 +96,11 @@ export const WorkspaceShell = {
                 ]),
                 h('main', { id: 'workspace-content', tabindex: '-1', class: 'ui-workspace-content', onFocusin: trackFocus, onInput: trackEdit, onChange: trackEdit, onSubmitCapture: captureSubmit, onClickCapture: event => { if (event.target.closest?.('button')) captureSubmit(event); } }, [
                     props.navigation.message.value && h(UiAlert, { severity: 'warning', message: props.navigation.message.value, onDismiss: () => { props.navigation.message.value = ''; } }),
+                    status.value && h('div', { class: 'alert alert-warning d-print-none', role: 'status' }, [
+                        backendOnline() && !checkingConnection() ? status.value : 'We could not reach DawaTrack. ',
+                        h(UiButton, { variant: 'secondary', onClick: checkBackend,
+                            loading: checkingConnection(), busyLabel: 'Checking connection…' }, () => 'Check connection'),
+                    ]),
                     slots.default?.(),
                 ]),
             ]),

@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { LocalTrading } from './local-trading.js';
 import { useTradingConfirm, stateLabel, fieldSummary } from './trading-ui.js';
 import { UiLoading, UiField } from './ui/index.js';
@@ -20,7 +21,7 @@ export const SaleDraftPanel = {
         const announceWorkspaceHash = hash => { if (alive) replaceLocation(hash); };
         const confirmation = useTradingConfirm(), validation = ref({});
         const receipt = ref(null), uncertain = ref(false), confirmed = ref(false);
-        const rows = ref([]), draft = ref(null), pending = ref(false), error = ref(''), notice = ref(''), online = ref(navigator.onLine), preview = ref(null), heading = ref(null);
+        const rows = ref([]), draft = ref(null), pending = ref(false), error = ref(''), notice = ref(''), online = ref(backendOnline()), preview = ref(null), heading = ref(null);
         const pagination = reactive({ page: 1, per_page: 20, total: 0, total_pages: 0 });
         const products = ref([]), customers = ref([]), productSearch = ref(''), customerSearch = ref('');
         const newId = ref(crypto.randomUUID()), quickId = ref(crypto.randomUUID()), quickName = ref(''), reason = ref('');
@@ -32,7 +33,7 @@ export const SaleDraftPanel = {
         const quickCreate = computed(() => has(props.permissions, 'customer.manage') && has(props.permissions, 'customer.view'));
         const unsaved = computed(() => !!draft.value && (header.customer_public_id !== (draft.value.customer_public_id ?? '') || header.occurred_at !== localTime(draft.value.occurred_at) || line.product_public_id !== ''));
         const disabled = computed(() => pending.value || uncertain.value || props.readOnly || !online.value || !record.value);
-        const connection = () => { online.value = navigator.onLine; };
+        const connection = () => { online.value = backendOnline(); };
         useNavigationGuard(({ hash }) => pending.value && hash.startsWith('#sale-draft') ? { hard: true, message: 'Wait for this record to finish loading before opening another sale.' } : uncertain.value ? { hard: true, message: 'Check the saved sale status before leaving this task.' }
             : unsaved.value || (draft.value && (payment.cash_amount !== '0.00' || payment.transfer_amount !== '0.00' || payment.due_date || preview.value))
                 ? { message: 'Your latest basket or payment edits are not saved. Keep editing, or leave these edits behind.' } : null);
@@ -151,12 +152,12 @@ export const SaleDraftPanel = {
         }
         function back(approved = false) { const work = () => { draft.value = null; preview.value = null; resetLine(); announceWorkspaceHash('#sale-drafts'); load(); }; return approved === true ? work() : confirmation.guard(work, '#sale-drafts'); }
         onMounted(() => {
-            window.addEventListener('online', connection); window.addEventListener('offline', connection);
+            window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection);
             const match = location.hash.match(/^#sale-draft\/([a-f0-9-]{36})$/);
             if (match) open(match[1]); else if (location.hash === '#sale-drafts/new') { if (!disabled.value) create(); else { announceWorkspaceHash('#sale-drafts'); load(); } } else load();
             window.addEventListener('hashchange', hashChange);
         });
-        onUnmounted(() => { alive = false; window.removeEventListener('hashchange', hashChange); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onUnmounted(() => { alive = false; window.removeEventListener('hashchange', hashChange); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         const select = (id, label, value, update, options) => h(UiField, { id, label, errors: validation.value[id === 'sale-customer' ? 'customer_public_id' : 'product_public_id'] || [] }, { default: ({ controlAttrs }) => h('select', { ...controlAttrs, class: 'form-select', value, disabled: disabled.value, onChange: event => update(event.target.value) }, options) });
         return () => h('section', { class: 'workspace commercial-workspace trading-screen ui-scope', 'aria-busy': pending.value }, [
             h('h2', { ref: heading, tabindex: '-1' }, receipt.value ? 'Saved sale' : 'Unfinished sales'), h('p', 'Add products, check what the customer paid, then save the sale.'),
