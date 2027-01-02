@@ -65,7 +65,7 @@ export const PhysicalCounts = {
                 }
             } catch (error) {
                 if (current()) message.value = error.status || error.name === 'Error' ? error.message :
-                    'Check the PIN, available space and internet connection.';
+                    'Check your PIN, free space and connection to DawaTrack.';
             } finally { if (current()) busy.value = false; }
         }
         return () => h('section', { class: 'physical-counts d-print-none', onKeydown: reset, onPointerdown: reset }, [

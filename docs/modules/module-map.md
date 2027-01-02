@@ -135,3 +135,7 @@ Sync/Domain/ExpenseEnvelope checks framing and computes the command hash. Sync/A
 ## Phase 10 WP10
 
 DeviceController routes preparation to CountReadiness and physical lists to ControlService. ControlRepository verifies participation. StockCountEvidence verifies the frozen list. OperationExchange defers eligible excluded work during a check. Existing ChangeSequenceService and LateOperationAssociation own late links. On the client see shared/count-sheets.js, components/physical-counts.js and pwa/unlock.js. [Contract](../Phase-10/WP10_Contract.md)
+
+## Phase 10 WP11 and WP12
+
+RecoveryCheck compares device sequence history and scoped receipt fingerprints. OfflineTrust separates exchange identity checks from fresh snapshot access. Local work holds affected profiles during restore. See [recovery](../Phase-10/WP11_Contract.md) and [integrated release evidence](../Phase-10/WP12_Evidence.md).

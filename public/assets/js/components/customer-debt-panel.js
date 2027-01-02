@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { CustomerStatementPanel } from './customer-statement-panel.js';
 import { DebtCorrectionPanel } from './debt-correction-panel.js';
 import { DebtPaymentPanel } from './debt-payment-panel.js';
@@ -17,7 +18,7 @@ export const CustomerDebtPanel = {
     props: { permissions: { type: Array, default: () => [] }, hash: { type: String, default: '#customers/debts' }, readOnly: { type: Boolean, default: true }, recoveryScope: { type: String, default: '' } },
     emits: ['navigate'],
     setup(props, { emit }) {
-        const data = ref(null), busy = ref(false), error = ref(''), heading = ref(null), online = ref(navigator.onLine);
+        const data = ref(null), busy = ref(false), error = ref(''), heading = ref(null), online = ref(backendOnline());
         const search = ref(''), status = ref('OWING'), customerStatus = ref('ALL');
         const pagination = reactive({ page: 1, per_page: 20, total: 0, total_pages: 0 });
         let generation = 0, controller = null, alive = true;
@@ -83,10 +84,10 @@ export const CustomerDebtPanel = {
                 }
             } finally { if (alive && current === generation) busy.value = false; }
         }
-        const connection = () => { online.value = navigator.onLine; load(pagination.page); };
-        window.addEventListener('online', connection); window.addEventListener('offline', connection);
+        const connection = () => { online.value = backendOnline(); load(pagination.page); };
+        window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection);
         watch([() => props.hash, allowed], () => { status.value = route.value.kind === 'customers' ? 'OWING' : 'ALL'; load(1); }, { immediate: true });
-        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         function balanceSummary(summary, filter = false) {
             return h('section', { class: 'commercial-card' }, [h('h3', filter ? 'Totals for this list' : 'Customer total'), facts([
                 ['Still to pay', money(summary.outstanding_amount)], ['Payment overdue', money(summary.overdue_amount)],

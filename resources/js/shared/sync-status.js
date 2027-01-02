@@ -1,3 +1,4 @@
+import { connectionLabel } from './connectivity.js';
 const names = {
     'sale.complete': 'Sale', 'customer.credit_create': 'New customer', 'debt.collect': 'Debt payment',
     'intake.receive': 'Delivery', 'stock.remove': 'Stock removed', 'money.expense': 'Expense',
@@ -62,7 +63,7 @@ export function watchStatus(root, work, signal, retry) {
             return el;
         };
         line('Your records on this phone', 'h2');
-        line((navigator.onLine ? 'Network detected' : 'Offline') + ' · Last refresh ' + new Date(data.asOf).toLocaleString());
+        line(connectionLabel() + ' · Last refresh ' + new Date(data.asOf).toLocaleString());
         if (data.partial) line('Download incomplete. These are earlier records.');
         if (data.ack) line('Waiting for the server to confirm the download.');
         if (data.expired) line('View only. Check your access online.');
@@ -101,7 +102,7 @@ export function watchStatus(root, work, signal, retry) {
         };
         root.prepend(button);
     }
-    for (const event of ['dt:operation-saved','dt:sync-status','online','offline']) window.addEventListener(event, render, { signal });
+    for (const event of ['dt:operation-saved','dt:sync-status','dt:connection-status']) window.addEventListener(event, render, { signal });
     signal.addEventListener('abort', () => root.replaceChildren(), { once: true });
     return render();
 }

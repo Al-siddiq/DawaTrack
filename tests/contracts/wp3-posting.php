@@ -316,6 +316,8 @@ namespace {
             "app/Modules/Sync/Domain/ChangeKind.php",
             "app/Modules/Sync/Domain/ChangeCommand.php",
             "app/Modules/Reconciliation/Application/CashAmount.php",
+            "app/Modules/Reconciliation/Application/ControlScopeGuard.php",
+            "app/Modules/Reconciliation/Application/StockControlGuard.php",
             "app/Modules/Reconciliation/Application/CashControlGuard.php",
             "app/Modules/Sales/Application/DraftInput.php",
             "app/Modules/Sales/Application/CommercialAccess.php",

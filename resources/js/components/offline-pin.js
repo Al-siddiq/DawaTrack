@@ -61,7 +61,7 @@ export const OfflinePin = {
                     hold === 'release' ? 'The pause has ended. Each person must refresh before using saved records.' :
                     test ? 'The test expense was accepted. Check the test shop records.' :
                     sendOnly ? 'No more records are waiting to send.' :
-                    'Shop records saved. Open the app without internet to check available actions.';
+                    'Shop records saved. Open the app when you cannot reach the shop to check what you can do.';
             } catch (error) {
                 if (controller.signal.aborted) {
                     message.value = document.hidden ? '' : 'Check stopped. Keep your saved records and try again.';

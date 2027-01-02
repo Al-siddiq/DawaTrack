@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, money, message, has, pager } from './commercial-ui.js';
 import { facts, selectField, fieldSummary, stateLabel, useTradingConfirm } from './trading-ui.js';
@@ -18,7 +19,7 @@ export const DebtCorrectionPanel = {
     setup(props, { emit }) {
         const confirmation = useTradingConfirm(), source = ref(null), review = ref(null), receipt = ref(null), records = ref([]), bills = ref([]);
         const dependency = ref(null);
-        const busy = ref(false), saving = ref(false), phase = ref('input'), error = ref(''), validation = ref({}), dirty = ref(false), absent = ref(false), pending = ref(null), online = ref(navigator.onLine), storageAvailable = ref(true);
+        const busy = ref(false), saving = ref(false), phase = ref('input'), error = ref(''), validation = ref({}), dirty = ref(false), absent = ref(false), pending = ref(null), online = ref(backendOnline()), storageAvailable = ref(true);
         const form = reactive({ id: crypto.randomUUID(), replacement: crypto.randomUUID(), reason: '', amount: '', type: 'CORRECTION_DECREASE', channel: 'CASH', reference: '', mode: 'OLDEST_FIRST' });
         const selections = reactive({}), billPage = ref(0), billPages = ref(0), pagination = reactive({ page: 1, total_pages: 0 });
         let alive = true, generation = 0, controller = null, frozen = null;
@@ -103,9 +104,9 @@ export const DebtCorrectionPanel = {
         }
         function resume(){if(absent.value && pending.value && allowed.value && !props.readOnly){phase.value='input';review.value=null;frozen=null;dirty.value=true;error.value='Use these same references. Review checks for a saved result before making another change.';}}
         async function more(){if(locked.value)return;busy.value=true;try{await loadBills(billPage.value+1);}catch(f){error.value=message(f);}finally{busy.value=false;}}
-        const connection=()=>{online.value=navigator.onLine;};window.addEventListener('online',connection);window.addEventListener('offline',connection);
+        const connection=()=>{online.value=backendOnline();};window.addEventListener('dt:connected',connection);window.addEventListener('dt:disconnected',connection);
         watch([()=>props.customerId,()=>props.sourceId,()=>props.kind,view],()=>{frozen=null;initialize();},{immediate:true});
-        onBeforeUnmount(()=>{alive=false;generation++;controller?.abort();window.removeEventListener('online',connection);window.removeEventListener('offline',connection);});
+        onBeforeUnmount(()=>{alive=false;generation++;controller?.abort();window.removeEventListener('dt:connected',connection);window.removeEventListener('dt:disconnected',connection);});
         function changeCard(r){return h('article',{class:'commercial-card',key:r.public_id},[h('h3',r.adjustment_type==='REVERSAL'?'Bill change undone':r.amount_delta.startsWith('-')?'Bill reduced':'Bill increased'),h('p',`${r.amount_delta.startsWith('-')?'−':'+'}${money(r.amount_delta.replace(/^-/,''))}`),h('p',`Reference: ${r.public_id}`),r.reversed_by_public_id&&h('p','This change was undone.'),action('View bill change',()=>go(`#customers/debt/${props.customerId}/adjustment/${r.public_id}`))].filter(Boolean));}
         function adjustmentReceipt(r){return h('article',{class:'commercial-card'},[h('h3','Bill change saved'),h('p',`Reference: ${r.public_id}`),facts([['Customer',r.customer_name],['Change',`${r.amount_delta.startsWith('-')?'−':'+'}${money(r.amount_delta.replace(/^-/,'') )}`],...(r.bill_balance_before!==undefined?[['Bill before this change',money(r.bill_balance_before)],['Bill after this change',money(r.bill_balance_after)]]:[])]),h('p',r.reason),r.reversed_by_public_id&&h('p','This change was undone.'),r.reversal_of_public_id&&action('View original bill change',()=>go(`#customers/debt/${props.customerId}/adjustment/${r.reversal_of_public_id}`)),!r.sales_owned&&!r.reversal_of_public_id&&!r.reversed_by_public_id&&has(props.permissions,'debt.adjust')&&action('Undo this bill change',()=>go(`#customers/debt/${props.customerId}/adjustment/${r.public_id}/reverse`),props.readOnly),has(props.permissions,'sale.view')&&action('View original sale',()=>go(`#sale/${r.sale_public_id}`))].filter(Boolean));}
         return()=>h('section',{class:'workspace commercial-workspace trading-screen ui-scope','aria-busy':busy.value||saving.value},[

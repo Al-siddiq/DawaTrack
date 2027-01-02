@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { LocalTrading } from './local-trading.js';
 import { UiBadge, UiLoading, UiRecordList, UiSheet, UiAccordion, UiStatusPanel } from './ui/index.js';
 import { field, action, submit, feedback, pager, money } from './commercial-ui.js';
@@ -8,10 +9,10 @@ export const ProductsPanel = {
     emits: ['navigate'],
     setup(props, { emit }) {
         const sheetCloseWarning = ref(false);
-        const confirmation = useTradingConfirm(), online = ref(navigator.onLine);
-        const connection = () => { online.value = navigator.onLine; };
-        onMounted(() => { window.addEventListener('online', connection); window.addEventListener('offline', connection); });
-        onUnmounted(() => { window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        const confirmation = useTradingConfirm(), online = ref(backendOnline());
+        const connection = () => { online.value = backendOnline(); };
+        onMounted(() => { window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection); });
+        onUnmounted(() => { window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         const busy = computed(() => props.products.pending || props.products.loading || props.inventory.pending);
         watch(() => props.hash, hash => {
             const match = /^#products\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(hash);

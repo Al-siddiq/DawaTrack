@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { UiLoading, UiAlert, UiInformationPanel } from './ui/index.js';
 import { apiRequest } from '../api/http-client.js';
 import { money, action, submit } from './commercial-ui.js';
@@ -41,7 +42,7 @@ export const SalesReportsPanel = {
     setup(props) {
         let alive = true;
         let refreshAfterPending = false;
-        const online = ref(typeof navigator === 'undefined' || navigator.onLine !== false);
+        const online = ref(backendOnline());
         const hashQueryIndex = location.hash.indexOf('?');
         const hashParams = new URLSearchParams(hashQueryIndex >= 0 ? location.hash.slice(hashQueryIndex + 1) : '');
         const requestedPeriod = hashParams.get('period');
@@ -99,14 +100,14 @@ export const SalesReportsPanel = {
             else load();
         };
         onMounted(() => {
-            window.addEventListener('offline', handleOffline);
-            window.addEventListener('online', handleOnline);
+            window.addEventListener('dt:disconnected', handleOffline);
+            window.addEventListener('dt:connected', handleOnline);
             load();
         });
         onUnmounted(() => {
             alive = false;
-            window.removeEventListener('offline', handleOffline);
-            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('dt:disconnected', handleOffline);
+            window.removeEventListener('dt:connected', handleOnline);
         });
 
         return () => h('div', { class: 'trading-stack sales-report-panel', 'aria-busy': pending.value }, [
@@ -135,7 +136,7 @@ export const SalesReportsPanel = {
                     submit('Show report', pending.value, { loading: pending.value, busyLabel: 'Loading report…' }),
                 ]),
             ]),
-            !online.value ? h(UiInformationPanel, { severity: 'warning', title: 'You are offline', message: 'Connect to the internet to see the latest Sales report. This report is not saved for offline use.' }) : null,
+            !online.value ? h(UiInformationPanel, { severity: 'warning', title: 'You are offline', message: 'Connect to DawaTrack to see the latest Sales report. This report is not saved for offline use.' }) : null,
             error.value ? h(UiAlert, { severity: 'error', message: error.value, dismissible: false }) : null,
             pending.value && h(UiLoading, { label: 'Getting the latest saved Sales…' }),
             report.value ? h('div', { class: 'trading-stack' }, [

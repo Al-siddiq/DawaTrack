@@ -1,3 +1,4 @@
+import { backendOnline, startConnectivity } from '../shared/connectivity.js';
 import { PlatformAccessPanel } from "./platform-access-panel.js";
 import { WorkspaceShell } from "../components/ui/workspace-shell.js";
 import {
@@ -48,7 +49,7 @@ export const AdminApp = {
       busy = ref(false),
       error = ref(""),
       notice = ref(""),
-      online = ref(navigator.onLine),
+      online = ref(backendOnline()),
       search = ref("");
     const errorTarget = ref("");
     const fieldErrors = reactive({}),
@@ -99,7 +100,7 @@ export const AdminApp = {
       () => busy.value || pageLoading.value || directoryLoading.value || operationsLoading.value || tenantDetailLoading.value || !online.value,
     );
     const connection = () => {
-      online.value = navigator.onLine;
+      online.value = backendOnline();
     };
     const set = (object, key) => (value) => {
       object[key] = value;
@@ -1099,13 +1100,13 @@ export const AdminApp = {
     });
     onMounted(() => {
       loadPage(page.value);
-      window.addEventListener("online", connection);
-      window.addEventListener("offline", connection);
+      window.addEventListener("dt:connected", connection);
+      window.addEventListener("dt:disconnected", connection);
     });
     onUnmounted(() => {
 
-      window.removeEventListener("online", connection);
-      window.removeEventListener("offline", connection);
+      window.removeEventListener("dt:connected", connection);
+      window.removeEventListener("dt:disconnected", connection);
     });
     return () =>
       h(
@@ -1218,5 +1219,7 @@ export const AdminApp = {
       );
   },
 };
-if (document.getElementById("admin-app"))
-  createApp(AdminApp).mount("#admin-app");
+if (document.getElementById("admin-app")) {
+    startConnectivity();
+    createApp(AdminApp).mount("#admin-app");
+}

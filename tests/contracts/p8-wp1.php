@@ -56,7 +56,7 @@ $ok(str_contains($shop, "'view_sales_workspace' => \$hasPermission('sale.view') 
 $ok(str_contains($shop, "'view_sale_entry' => \$hasPermission('sale.view')") && str_contains($shop, "'view_sale_drafts' => \$hasPermission('sale.view') || \$hasPermission('report.view')"), 'Report-only Staff can mount Sales workspace without Sell/draft access');
 $ok(str_contains($registry, "prefixes: ['#sale/', '#sales-reports']") && str_contains($registry, "capability: 'view_sales_workspace'"), 'Existing Sales workspace resolves the report-only route');
 $ok(str_contains($registry, "id: 'sale-drafts'") && str_contains($registry, "capability: 'view_sale_entry'"), 'Sell and draft routes remain restricted to sale.view');
-$ok(str_contains($template, "page==='sale-history' && context.capabilities.view_sale_drafts"), 'Existing generated Shop template mounts the shared Sales workspace for report-only Staff');
+$ok(str_contains($template, "page==='sale-history' && context.capabilities.view_sales_workspace"), 'Existing generated Shop template mounts the shared Sales workspace for report-only Staff');
 $ok(str_contains($history, "includes('report.view')") && str_contains($history, "includes('sale.view')"), 'Sales history and report UI remain separately permission-aware');
 $ok(str_contains($panel, 'refreshAfterPending') && str_contains($panel, "includes('sale.profit.view')"), 'Profit visibility refreshes after permission changes, including an in-flight report');
 $ok(str_contains($panel, "addEventListener('offline'") && str_contains($panel, "addEventListener('online'") && str_contains($panel, 'not saved for offline use'), 'Offline state hides old report values and reconnect refreshes online data');

@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { UiLoading, UiStatusPanel, UiAccordion } from "./ui/index.js";
 import { field, action, submit, feedback, message } from "./commercial-ui.js";
 import {
@@ -32,7 +33,7 @@ export const OpeningCashPanel = {
       notice = ref("");
     const amount = ref(""),
       reason = ref(""),
-      online = ref(navigator.onLine);
+      online = ref(backendOnline());
     const attemptId = ref(crypto.randomUUID()),
       stageTitle = ref(null);
     const disabled = computed(
@@ -60,7 +61,7 @@ export const OpeningCashPanel = {
           : null,
     );
     const connection = () => {
-      online.value = navigator.onLine;
+      online.value = backendOnline();
     };
     async function refresh() {
       const response = await apiRequest(root);
@@ -144,13 +145,13 @@ export const OpeningCashPanel = {
       }
     }
     onMounted(() => {
-      window.addEventListener("online", connection);
-      window.addEventListener("offline", connection);
+      window.addEventListener("dt:connected", connection);
+      window.addEventListener("dt:disconnected", connection);
       load();
     });
     onUnmounted(() => {
-      window.removeEventListener("online", connection);
-      window.removeEventListener("offline", connection);
+      window.removeEventListener("dt:connected", connection);
+      window.removeEventListener("dt:disconnected", connection);
     });
     const evidence = (row) =>
       h("section", { class: "commercial-card" }, [

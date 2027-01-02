@@ -139,7 +139,7 @@ final class DeviceController extends CommercialController
     public function checkWork()
     {
         return $this->execute(function ($context) {
-            $check = new \App\Modules\Sync\Application\RecoveryCheck(db_connect(), $this->access(),
+            $check = new \App\Modules\Sync\Application\RecoveryCheck(db_connect(),
                 $this->trust(), Services::changeSequenceService());
             return $this->ok($check->run($context, $this->proof(), $this->input()) + [
                 'trading' => $this->tradingPilot(), 'movements' => $this->movementPilot(),

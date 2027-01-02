@@ -45,3 +45,7 @@ The exchange rechecks current rights and encrypted historical grant evidence und
 ## Phase 10 WP10
 
 A device pause covers every local profile. Count sheets use the existing protected profile key and bind origin, profile, device and server revision. Store no expected values in them. Release requires online authority and a new download before business access. [Control boundaries](../Phase-10/WP10_Contract.md)
+
+## Phase 10 integrated review
+
+See the [security, privacy and release assessment](../Phase-10/WP12_Release.md). A successful transport preflight never extends offline authority. No new permission, production pilot or administrative access is granted.

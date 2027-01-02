@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, has, message } from './commercial-ui.js';
 import { selectField, fieldSummary } from './trading-ui.js';
@@ -11,7 +12,7 @@ export const CustomerStatementPanel = {
     emits: ['navigate'],
     setup(props, { emit }) {
         const data = ref(null), busy = ref(false), error = ref(''), validation = ref({}), heading = ref(null), documentHost = ref(null), printHost = ref(null);
-        const online = ref(navigator.onLine), printing = ref(false), prepared = ref(null), printProgress = ref(0), refreshRequired = ref(false);
+        const online = ref(backendOnline()), printing = ref(false), prepared = ref(null), printProgress = ref(0), refreshRequired = ref(false);
         const form = reactive({ from_date: '', to_date: '', per_page: '20' });
         const pages = ref([]), index = ref(0);
         let alive = true, generation = 0, printGeneration = 0, controller = null, printController = null;
@@ -100,7 +101,7 @@ export const CustomerStatementPanel = {
         }
         function cancelPrint() { printGeneration++; printing.value = false; printController?.abort(); prepared.value = null; }
         function connection() {
-            online.value = navigator.onLine; generation++; controller?.abort(); cancelPrint(); data.value = null; pages.value = []; index.value = 0; busy.value = false;
+            online.value = backendOnline(); generation++; controller?.abort(); cancelPrint(); data.value = null; pages.value = []; index.value = 0; busy.value = false;
             error.value = online.value ? 'Your connection is back. Refresh to see the latest statement.' : 'You are offline. Connect and refresh to see the latest statement. Nothing is queued.';
         }
         function beforePrint() {
@@ -109,12 +110,12 @@ export const CustomerStatementPanel = {
         }
         function afterPrint() { for (const node of closedForPrint) node.open = false; closedForPrint = []; }
         window.addEventListener('beforeprint', beforePrint); window.addEventListener('afterprint', afterPrint);
-        window.addEventListener('online', connection); window.addEventListener('offline', connection);
+        window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection);
         watch([() => props.customerId, allowed], () => {
             generation++; controller?.abort(); cancelPrint(); data.value = null; pages.value = []; index.value = 0; busy.value = false; error.value = ''; validation.value = {};
             if (allowed.value && online.value) load();
         }, { immediate: true });
-        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); cancelPrint(); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); window.removeEventListener('beforeprint', beforePrint); window.removeEventListener('afterprint', afterPrint); afterPrint(); });
+        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); cancelPrint(); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); window.removeEventListener('beforeprint', beforePrint); window.removeEventListener('afterprint', afterPrint); afterPrint(); });
         return () => h('section', { class: 'workspace commercial-workspace trading-screen ui-scope customer-statement-workspace', 'aria-busy': busy.value || printing.value }, [
             h('h2', { ref: heading, tabindex: '-1' }, 'Customer statement'),
             action('Back to customer bills', () => go(`#customers/debt/${props.customerId}`), busy.value || printing.value, 'btn-outline-primary', { icon: 'back' }),

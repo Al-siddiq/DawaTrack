@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { apiRequest } from '../api/http-client.js';
 import { UiLoading, UiAlert, UiButton, UiEmptyState } from './ui/index.js';
 
@@ -87,7 +88,7 @@ export const OperationalReportsPanel = {
         const stock = reactive({ data: null, loading: false, error: '', stale: false, queryKey: null, page: 1, per_page: 20, state: 'ALL', search: '' });
         const debt = reactive({ data: null, loading: false, error: '', stale: false, queryKey: null, page: 1, per_page: 20, status: 'OWING', customer_status: 'ALL', search: '' });
         const reconciliation = reactive({ data: null, loading: false, error: '', stale: false, queryKey: null, page: 1, per_page: 20, scope: 'ALL' });
-        const online = ref(navigator.onLine);
+        const online = ref(backendOnline());
         let alive = true;
         const controllers = { stock: null, debt: null, reconciliation: null };
 
@@ -174,7 +175,7 @@ export const OperationalReportsPanel = {
             return Promise.all(work);
         }
         function connection() {
-            online.value = navigator.onLine;
+            online.value = backendOnline();
             if (!online.value) {
                 Object.assign(stock, { data: null, loading: false, stale: false, queryKey: null, error: 'You are offline. Connect to see the current Stock position.' });
                 Object.assign(debt, { data: null, loading: false, stale: false, queryKey: null, error: 'You are offline. Connect to see the latest customer balances.' });
@@ -185,15 +186,15 @@ export const OperationalReportsPanel = {
             }
         }
         onMounted(() => {
-            window.addEventListener('online', connection);
-            window.addEventListener('offline', connection);
+            window.addEventListener('dt:connected', connection);
+            window.addEventListener('dt:disconnected', connection);
             refreshAll();
         });
         onUnmounted(() => {
             alive = false;
             Object.keys(controllers).forEach(stop);
-            window.removeEventListener('online', connection);
-            window.removeEventListener('offline', connection);
+            window.removeEventListener('dt:connected', connection);
+            window.removeEventListener('dt:disconnected', connection);
         });
 
         function pager(state, reload, label) {

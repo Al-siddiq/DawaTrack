@@ -50,12 +50,12 @@ CI4 `migrate --all` iterates discoverable namespaces; it is not the dependency c
 ```bash
 composer install --no-interaction --prefer-dist
 php spark migrate:status
-php spark migrate --namespace CodeIgniter\\Settings
-php spark migrate --namespace CodeIgniter\\Shield
-php spark migrate --namespace App
+php spark migrate -n CodeIgniter\\Settings
+php spark migrate -n CodeIgniter\\Shield
+php spark migrate -n App
 php spark db:seed PhaseOneSeeder
 php spark migrate:status
-php spark migrate --namespace App
+php spark migrate -n App
 php spark db:seed PhaseOneSeeder
 ```
 
@@ -84,7 +84,7 @@ php spark migrate:rollback --namespace App
 Verify all 12 DawaTrack tables are absent and vendor tables remain, then reapply:
 
 ```bash
-php spark migrate --namespace App
+php spark migrate -n App
 php spark db:seed PhaseOneSeeder
 ```
 

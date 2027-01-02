@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { LocalTrading } from './local-trading.js';
 import { apiRequest } from '../api/http-client.js';
 import { action, field, submit, money, message, has, pager } from './commercial-ui.js';
@@ -23,7 +24,7 @@ export const FinancialMovementsPanel = {
     emits: ['navigate'],
     setup(props, { emit }) {
         const confirmation = useTradingConfirm(), heading = ref(null), data = ref(null), receipt = ref(null), review = ref(null);
-        const busy = ref(false), saving = ref(false), online = ref(navigator.onLine), phase = ref('input'), dirty = ref(false);
+        const busy = ref(false), saving = ref(false), online = ref(backendOnline()), phase = ref('input'), dirty = ref(false);
         const error = ref(''), validation = ref({}), pending = ref(null), absent = ref(false), storageAvailable = ref(true);
         const form = reactive({ public_id: crypto.randomUUID(), channel: 'CASH', amount: '', description: '', external_reference: '', happened: '' });
         const filters = reactive({ channel: 'ALL', movement_type: 'ALL', from_date: '', to_date: '' });
@@ -190,13 +191,13 @@ export const FinancialMovementsPanel = {
             }
         }
         function connection() {
-            online.value = navigator.onLine; generation++; controller?.abort(); busy.value = false;
+            online.value = backendOnline(); generation++; controller?.abort(); busy.value = false;
             if (pending.value) { phase.value = 'unknown'; review.value = null; error.value = 'Your connection changed before the money record was confirmed. Check saved status using this same reference.'; }
             if (route.value.kind !== 'new') { data.value = null; receipt.value = null; error.value = 'Your connection changed. Refresh to see the latest money records.'; }
         }
-        window.addEventListener('online', connection); window.addEventListener('offline', connection);
+        window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection);
         watch([() => props.hash, () => props.recoveryScope, () => props.isOwner, view], () => initialize(), { immediate: true });
-        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         function effect(channel, amount, type = currentAction.value === 'introduction' ? 'OWNER_INTRODUCTION' : 'SHOP_EXPENSE', delta = null) {
             const incoming = delta ? !delta.startsWith('-') : type === 'OWNER_INTRODUCTION';
             return h(UiInformationPanel, { message: channel === 'CASH' ? `Cash physically in the shop goes ${incoming ? 'up' : 'down'} by ${money(amount)}.` : 'Transfer does not change the cash physically in the shop.' });

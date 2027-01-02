@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { CustomerDebtPanel } from './customer-debt-panel.js';
 import { useTradingConfirm, fieldSummary, selectField, stateLabel } from './trading-ui.js';
 import { useNavigationGuard } from '../shared/workspace-navigation.js';
@@ -12,7 +13,7 @@ export const CustomerPanel = {
     setup(props, { emit }) {
         const confirmation = useTradingConfirm(), validation = ref({});
         const pendingLabel = ref('Loading customers…');
-        const selected = ref(null), editing = ref(false), pending = ref(false), error = ref(''), notice = ref(''), search = ref(''), status = ref('ACTIVE'), online = ref(navigator.onLine), heading = ref(null);
+        const selected = ref(null), editing = ref(false), pending = ref(false), error = ref(''), notice = ref(''), search = ref(''), status = ref('ACTIVE'), online = ref(backendOnline()), heading = ref(null);
         const list = useUiList(async (query, signal) => {
             const response = await apiRequest(`${base}?${new URLSearchParams(query)}`, { signal });
             return { rows: response.data, pagination: response.meta.pagination };
@@ -25,7 +26,7 @@ export const CustomerPanel = {
         const manage = computed(() => has(props.permissions, 'customer.manage') && has(props.permissions, 'customer.view'));
         const privateDetails = computed(() => has(props.permissions, 'customer.private'));
         const disabled = computed(() => pending.value || list.pending.value || props.readOnly || !online.value || !manage.value);
-        const connection = () => { online.value = navigator.onLine; };
+        const connection = () => { online.value = backendOnline(); };
         async function load(page = pagination.page) {
             error.value = '';
             await list.load(page, { search: search.value, status: status.value });
@@ -67,8 +68,8 @@ export const CustomerPanel = {
             catch (e) { error.value = message(e); } finally { pending.value = false; }
         }
         function back() { return confirmation.guard(() => { selected.value = null; editing.value = false; reason.value = ''; validation.value = {}; error.value = ''; notice.value = ''; load(); }); }
-        onMounted(() => { load(); window.addEventListener('online', connection); window.addEventListener('offline', connection); });
-        onUnmounted(() => { window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onMounted(() => { load(); window.addEventListener('dt:connected', connection); window.addEventListener('dt:disconnected', connection); });
+        onUnmounted(() => { window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         return () => props.hash.startsWith('#customers/debt') ? h(CustomerDebtPanel, { permissions: props.permissions, hash: props.hash, readOnly: props.readOnly, recoveryScope: props.recoveryScope, onNavigate: hash => emit('navigate', hash) }) : h('section', { class: 'workspace commercial-workspace trading-screen ui-scope', 'aria-busy': pending.value || list.pending.value }, [
             h('h2', { ref: heading, tabindex: '-1' }, 'Customers'), h('p', 'Find a customer or save their details for future sales.'),
             has(props.permissions, 'debt.view') && action('Money customers owe', () => emit('navigate', selected.value ? `#customers/debt/${selected.value.public_id}` : '#customers/debts'), pending.value || list.pending.value, 'btn-outline-primary', { icon: 'cash' }),

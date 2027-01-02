@@ -1,3 +1,4 @@
+import { backendOnline } from '../shared/connectivity.js';
 import { PhysicalCounts } from './physical-counts.js';
 import { apiRequest } from '../api/http-client.js';
 import { field, action, submit, feedback, message } from './commercial-ui.js';
@@ -49,7 +50,7 @@ export const CashControlsPanel = {
         const quantity = value => /^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,4})?$/.test(String(value));
         const records = ref([]), control = ref(null), devices = ref([]), notes = ref([]), staff = ref([]);
         const listPage = ref(1), listPages = ref(0), devicePage = ref(1), devicePages = ref(0), notePage = ref(1), notePages = ref(0), staffPage = ref(1), staffPages = ref(0);
-        const loaded = ref(false), loading = ref(true), pending = ref(false), online = ref(navigator.onLine), unknown = ref(false), storageWarning = ref(false);
+        const loaded = ref(false), loading = ref(true), pending = ref(false), online = ref(backendOnline()), unknown = ref(false), storageWarning = ref(false);
         const error = ref(''), notice = ref(''), amount = ref(''), explanation = ref(''), reason = ref('');
         const selectedId = ref(null), startId = ref(crypto.randomUUID()), noteId = ref(crypto.randomUUID()), savedMarker = ref(null);
         const sourceChoices = computed(() => [
@@ -348,7 +349,7 @@ export const CashControlsPanel = {
         function commitBody() { return hasStock ? { expected_commit_revision: control.value.commit_revision } : { expected_updated_at: control.value.count.revision }; }
         function predecessor(id, predecessorScope) { emit('navigate', `#${predecessorScope.toLowerCase()}-controls/${id}`); }
         const connection = () => {
-            online.value = navigator.onLine;
+            online.value = backendOnline();
             if (!online.value) { loaded.value = false; revision++; control.value = null; devices.value = notes.value = staff.value = records.value = stockRows.value = lateRows.value = []; loading.value = false; }
         };
         watch(() => props.hash, value => {
@@ -366,10 +367,10 @@ export const CashControlsPanel = {
                 selectedId.value = validId(id) ? id : null;
             }
             load(false);
-            window.addEventListener('online', connection);
-            window.addEventListener('offline', connection);
+            window.addEventListener('dt:connected', connection);
+            window.addEventListener('dt:disconnected', connection);
         });
-        onUnmounted(() => { alive = false; revision++; window.removeEventListener('online', connection); window.removeEventListener('offline', connection); });
+        onUnmounted(() => { alive = false; revision++; window.removeEventListener('dt:connected', connection); window.removeEventListener('dt:disconnected', connection); });
         const pages = (label, page, max, work) => h('nav', { 'aria-label': label }, [
             action('Previous page', () => { page.value--; work(); }, pending.value || loading.value || !online.value || page.value <= 1),
             h('span', ` Page ${page.value} of ${Math.max(1, max.value)} `),
@@ -380,7 +381,7 @@ export const CashControlsPanel = {
             h('p', `${scope === 'CASH' ? 'Count the cash in your shop.' : scope === 'STOCK' ? 'Count each item in your shop.' : 'Count the cash and each item in your shop.'} Save your count, then confirm it. Compare it with the shop records and add a reason if the numbers differ. A difference does not tell us who caused it.`),
             ...feedback(error.value, notice.value),
             props.readOnly && h(UiInformationPanel, { title: 'You can only look at this check', message: 'You can look at saved checks, but you cannot change them.' }),
-            !online.value && h(UiInformationPanel, { title: 'Connect to continue', message: `Connect to the internet to use this page. Anything already saved is safe. Reopen the app to continue a count you downloaded earlier.` }),
+            !online.value && h(UiInformationPanel, { title: 'Connect to continue', message: `Connect to DawaTrack to use this page. Anything already saved is safe. Reopen the app to continue a count you downloaded earlier.` }),
             storageWarning.value && h(UiInformationPanel, { title: 'Keep this check number', message: `Keep this page open and copy this number: ${savedMarker.value?.control_public_id || selectedId.value || startId.value}. We could not keep it in this browser. Ask for help before clearing browser data.` }),
             unknown.value && h(UiInformationPanel, { title: 'Check what was saved first', message: `We do not yet know if your last action was saved. Tap “Check what was saved”. Keep this number: ${savedMarker.value?.control_public_id || selectedId.value || startId.value}. We will not send it again unless you choose to.` }),
             action('Check what was saved', () => load(true), pending.value || loading.value || !online.value),

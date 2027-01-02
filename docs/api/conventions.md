@@ -125,3 +125,7 @@ Authenticated Shop POST routes under /api/v1/shop/sync/ use the existing CSRF, t
 ## Phase 10 WP11 recovery
 
 Authenticated, CSRF-protected POST `/api/v1/shop/sync/check-work` shares the download rate limit. Supply provision_id and marker. Optional records is a list of up to 50 objects with id and hash, the lowercase SHA-256 hex digest of the canonical v1 command. Never send a command body to this route. The response includes supported app, schema, protocol and command versions, pilot availability, device, generation, minimum grant version, last sequence, continuity and ordered results. REVIEW discloses only the submitted ID and state. No posting, receipt creation or cursor movement occurs. GET status also includes generation. See [WP11](../Phase-10/WP11_Contract.md).
+
+### WP12 expiry handling
+
+An empty check-work request can negotiate transport after an offline deadline or on a read-only plan with a valid original identity. Detailed comparisons and downloads retain the fresh access checks. Push and outcome independently evaluate the original evidence and current authority. See [the release review](../Phase-10/WP12_Release.md).
